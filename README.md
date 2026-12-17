@@ -13,8 +13,8 @@ A modern, realistic **16:9 Santa tracker** made for a TV, projector, or big moni
 - **Day/night terminator** — calculated from the sun's position for the simulated UTC time, with a warm twilight band and a twilight-to-night blend.
 - **City lights** — a night-lights layer derived from NASA night imagery. Dense areas (Europe, US East, India, East Asia) glow the brightest, and the lights twinkle gently. Lights stay bright on the night side and appear only as a faint warm hint in daylight.
 - **Golden sparkle trail** — great-circle legs from stop to stop, a glowing gold core, a dark contrast underlay, and animated four-point sparkles.
-- **56 stops** — starts at **00:00 UTC (GMT-0) on 25 December** in London, crosses every continent, and ends at the North Pole at **24:00 UTC**.
-- **City callouts** — names pop in when Santa arrives, show the local arrival time, and fade out after he leaves. A collision solver keeps tight groups readable (for example Atlanta, Valdosta, Tampa, Orlando, and Miami).
+- **290 stops** — starts at **00:00 UTC (GMT-0) on 25 December** in London, crosses every continent, and ends at the North Pole at **24:00 UTC**. The route touches all 50 U.S. states plus Washington, D.C., all 13 Canadian provinces and territories, all 32 Mexican states and Mexico City, and dense sweeps of South America, the Caribbean, Central America, Europe, Africa, Asia, and Oceania.
+- **City callouts** — only major, well-known cities get a highlight card. Names pop in when Santa arrives, show the local arrival time, and fade out after he leaves. A collision solver keeps tight groups readable (for example Atlanta, Valdosta, Tampa, Orlando, and Miami). Minor stops still shape the golden trail.
 - **Mission HUD** — latest delivery, next stop with countdown, estimated gifts delivered, stops visited, UTC clock, your local clock, and a mission timeline.
 - **Playback** — play/pause, restart, scrubbing, keyboard shortcuts, four speeds, follow-Santa camera, pan, and zoom.
 - **Live clock** — if you open the app during 25 December (UTC) with no demo parameters, it follows the real UTC clock at 1× speed. A **Go live** button appears that day when you are in demo mode.
@@ -88,9 +88,17 @@ Examples:
 - After 26 December 12:00 UTC, the session rolls over to next year's 25 December.
 - Callouts stay for about 3.6 real seconds at the current speed. That window is capped so dense clusters stay readable at 1800×.
 
+## Route data and year-2000 basis
+
+Foreign stops are chosen from countries with substantial Christian populations in year-2000-era records. The selection uses Christian shares from the CIA World Factbook 2000 and census entries collected by ARDA, with absolute population context from Pew Research's Global Christianity tables and the World Christian Encyclopedia (2nd edition, 2001, mid-2000 data). Percentages are mostly nominal affiliation, and there is no single consistent year-2000 global absolute series, so the stop list is a representative selection rather than a formal census ranking. It includes both majority-Christian countries and countries with smaller Christian shares but large Christian populations, such as China, India, Indonesia, Nigeria, Ethiopia, Egypt, Russia, the Philippines, and Brazil.
+
+Within North America the route visits every U.S. state plus Washington, D.C., every Canadian province and territory, and every Mexican state plus Mexico City. Multiple stops are included in tightly known areas such as Florida, Georgia, Texas, and California. Only major cities carry callout cards; the rest are trail stops.
+
+Sources: [CIA World Factbook 2000](https://worldfactbookarchive.org/archive/v457/topic/Religions?edition=2000), [Pew Research Global Christianity](https://www.pewresearch.org/religion/2011/12/19/table-christian-population-as-percentages-of-total-population-by-country/), [ARDA](https://www.thearda.com/world-religion/national-profiles?u=31c), [World Christian Encyclopedia 2001 summary](https://www.bible.ca/global-religion-statistics-world-christian-encyclopedia.htm).
+
 ## Make it yours
 
-- **Stops and times:** edit [`src/data/cities.js`](src/data/cities.js). Each entry is `[name, region, latitude, longitude, UTC arrival "HH:MM", IANA time zone]`. Keep times strictly increasing, start at `00:00`, and end at `24:00`.
+- **Stops and times:** edit [`src/data/cities.js`](src/data/cities.js). Each entry is `[name, region, latitude, longitude, UTC arrival "HH:MM", IANA time zone, highlight, admin]`. Set `highlight` to `true` for a major city callout, or `false` to only bend the golden trail. `admin` is an ISO-style code (`US-FL`, `CA-ON`, `MX-JAL`, and so on). Keep times strictly increasing, start at `00:00`, and end at `24:00`.
 - **Colors and HUD:** edit CSS variables at the top of [`src/styles.css`](src/styles.css).
 - **Earth look:** the shader in [`src/map/earth.js`](src/map/earth.js) controls daylight, city-light strength, clouds, twilight, and glint.
 - **Trail and sparkles:** [`src/map/overlay.js`](src/map/overlay.js).
@@ -103,7 +111,7 @@ Examples:
 index.html                    16:9 stage and HUD markup
 src/main.js                   state, playback, camera, input, HUD wiring
 src/styles.css                visual system and animations
-src/data/cities.js            56-stop Christmas Day route
+src/data/cities.js            290-stop Christmas Day route
 src/lib/route.js              great-circle segments, schedule, session rules
 src/lib/astro.js              solar position for the terminator
 src/lib/geo.js                spherical math and map projection
