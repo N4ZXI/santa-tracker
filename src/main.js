@@ -15,11 +15,16 @@ import {
   utcSecondsOfDay,
   occurrenceAtOrBefore,
   isChristmasNight,
+  nextChristmasStart,
 } from './lib/route.js';
 import { solarPosition } from './lib/astro.js';
 import { clamp, createProjection, smoothstep } from './lib/geo.js';
 import { getUserTimeZone, timeZoneCenterLon } from './lib/timezone.js';
 import { CloudLayer } from './lib/cloud-layer.js';
+import { formatCountdown } from './lib/countdown.js';
+import { KioskMode } from './lib/kiosk-mode.js';
+import { LaunchMoment } from './lib/launch-moment.js';
+import { LocalGuide } from './lib/local-guide.js';
 
 const FIT_ZOOM = 1.0; // Whole world fits a 16:9 stage at this zoom.
 const MIN_ZOOM = 1.0;
@@ -66,6 +71,15 @@ const el = {
   btnClouds: $('btn-clouds'),
   legend: $('legend'),
   finale: $('finale'),
+  launchBanner: $('launch-banner'),
+  localCard: $('local-card'),
+  localCity: $('local-city'),
+  localRegion: $('local-region'),
+  localTag: $('local-tag'),
+  localArrival: $('local-arrival'),
+  localEta: $('local-eta'),
+  countdown: $('countdown'),
+  countdownV: $('countdown-v'),
   dock: $('dock'),
   simClock: $('sim-clock'),
   simDate: $('sim-date'),
@@ -110,6 +124,9 @@ let earth = null;
 let cloudLayer = null;
 let overlay = null;
 let labels = null;
+let localGuide = null;
+let launchMoment = null;
+let kiosk = null;
 let elapsedReal = 0;
 let lastStatusKey = '';
 let lastRealClockPaint = -1;
@@ -159,6 +176,12 @@ function parseDateParam(value) {
   return ms;
 }
 
+function parseSeconds(value, fallbackSec, minSec, maxSec) {
+  if (value === null || value.trim() === '') return fallbackSec * 1000;
+  const parsed = Number(value);
+  return (Number.isFinite(parsed) ? clamp(parsed, minSec, maxSec) : fallbackSec) * 1000;
+}
+
 function currentAnchorMs(nowMs = Date.now()) {
   return state.previewEndMs !== null ? state.previewEndMs : nowMs;
 }
@@ -180,6 +203,10 @@ if (zoomRaw !== null && zoomRaw.trim() !== '') {
     state.camera.zoom = state.camera.targetZoom = clamp(zoomParam, MIN_ZOOM, MAX_ZOOM);
   }
 }
+
+const kioskEnabled = params.get('kiosk') === '1';
+const kioskReturnMs = parseSeconds(params.get('kioskReturn'), 60, 2, 600);
+const kioskReloadMs = parseSeconds(params.get('kioskReload'), 12, 1, 120);
 
 // ?t=HH:MM opens the most recent occurrence of that UTC time in the last 24 hours.
 // ?date=YYYY-MM-DD previews that UTC date; add ?t=HH:MM to pick a time on that date.
@@ -633,6 +660,15 @@ function updateHud(santa, simMs, anchorMs, routeSec, santaActive) {
   setText(el.simClock, clock);
   setText(el.simDate, fmtUtcDate.format(new Date(simMs)).toUpperCase());
 
+  const showCountdown = !santaActive;
+  if (el.countdown && el.countdown.hidden === showCountdown) {
+    el.countdown.hidden = !showCountdown;
+    updateAvoidBoxes();
+  }
+  if (showCountdown) {
+    setText(el.countdownV, formatCountdown(nextChristmasStart(simMs) - simMs));
+  }
+
   const frac = clamp((simMs - (anchorMs - DAY_MS)) / DAY_MS, 0, 1);
   const pctText = `${(frac * 100).toFixed(3)}%`;
   if (pctText !== lastPctText) {
@@ -733,7 +769,14 @@ function relativeBox(node, pad) {
 function updateAvoidBoxes() {
   if (!labels) return;
   const pad = 0.45 * rem;
-  const boxes = [el.statusCard, el.legend, el.mapTools, el.finale]
+  const boxes = [
+    el.statusCard,
+    el.legend,
+    el.mapTools,
+    el.finale,
+    el.localCard,
+    el.launchBanner,
+  ]
     .map((node) => relativeBox(node, pad))
     .filter(Boolean);
   labels.setAvoidBoxes(boxes);
@@ -874,6 +917,9 @@ function frame(timestamp) {
     lastRealClockPaint = timestamp;
     updateRealClocks();
   }
+  localGuide?.update(simMs);
+  launchMoment?.update(simMs);
+  kiosk?.update(nowMs);
 
   requestAnimationFrame(frame);
 }
@@ -881,6 +927,14 @@ function frame(timestamp) {
 // ---------- Boot ----------
 
 async function boot() {
+  kiosk = new KioskMode({
+    enabled: kioskEnabled,
+    returnLiveMs: kioskReturnMs,
+    reloadDelayMs: kioskReloadMs,
+    getView: () => ({ live: state.live, scrubbing: state.scrubbing }),
+    onReturnLive: enterLive,
+  });
+  kiosk.start();
   setText(el.brandSub, 'Live daylight · Santa flies Christmas night');
   buildTicks();
   updateRealClocks();
@@ -895,6 +949,20 @@ async function boot() {
   earth = new EarthRenderer(el.earth, images);
   overlay = new OverlayRenderer(el.fx, borders);
   labels = new LabelLayer(el.labelLayer, route, currentAnchorMs());
+  localGuide = new LocalGuide({
+    card: el.localCard,
+    cityEl: el.localCity,
+    regionEl: el.localRegion,
+    tagEl: el.localTag,
+    arrivalEl: el.localArrival,
+    etaEl: el.localEta,
+    route,
+    userTimeZone,
+    homeLon,
+    referenceMs: currentAnchorMs(),
+  });
+  localGuide.update(state.live ? Date.now() : state.simMs);
+  launchMoment = new LaunchMoment({ banner: el.launchBanner, onChange: updateAvoidBoxes });
   cloudLayer = new CloudLayer({
     button: el.btnClouds,
     legendItem: el.cloudLegend,
@@ -948,9 +1016,12 @@ async function boot() {
     refreshSatelliteClouds: () => cloudLayer?.refresh(),
     setCloudsEnabled: (enabled) => cloudLayer?.setEnabled(enabled),
     getCloudState: () => cloudLayer?.getState() ?? {},
+    getLocalState: () => localGuide?.getState() ?? {},
+    getKioskState: () => kiosk?.getState() ?? {},
+    getLaunchState: () => launchMoment?.getState() ?? {},
   };
 
-  // Fetch the latest satellite clouds and load recorded frames without delaying startup.
+  // Fetch the latest satellite clouds without delaying startup.
   cloudLayer.start();
 
   requestAnimationFrame((timestamp) => {
@@ -964,6 +1035,7 @@ async function boot() {
 }
 
 boot().catch((error) => {
+  kiosk?.notifyFailure();
   console.error(error);
   el.loader.classList.add('is-error');
   el.loaderFill.style.width = '100%';
