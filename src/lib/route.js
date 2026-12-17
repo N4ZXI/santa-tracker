@@ -1,0 +1,171 @@
+import { CITIES } from '../data/cities.js';
+import { clamp, lonDelta, slerpLatLon } from './geo.js';
+
+export const DAY_SECONDS = 86400;
+export const TOTAL_GIFTS = 2450000000;
+export const TRAIL_SAMPLES = 32;
+export const RECENT_TRAIL_SECONDS = 150 * 60;
+
+/**
+ * Pick the Christmas Day session. During 25 December (and the morning of the 26th)
+ * the session is the current year; after that, it rolls to next year.
+ */
+export function getSession(nowMs = Date.now()) {
+  const date = new Date(nowMs);
+  const year = date.getUTCFullYear();
+  const rollover = Date.UTC(year, 11, 26, 12, 0, 0);
+  const sessionYear = nowMs < rollover ? year : year + 1;
+  const startMs = Date.UTC(sessionYear, 11, 25, 0, 0, 0);
+  const endMs = startMs + DAY_SECONDS * 1000;
+  const liveOffset = (nowMs - startMs) / 1000;
+  return {
+    year: sessionYear,
+    startMs,
+    endMs,
+    liveOffset,
+    liveAvailable: liveOffset >= 0 && liveOffset < DAY_SECONDS,
+  };
+}
+
+/** Point at fraction f (0..1) of a precomputed great-circle segment. */
+export function pointAlongSegment(segment, f) {
+  if (f <= 0) return { lat: segment.a.lat, lonU: segment.lon0 };
+  if (f >= 1) return { lat: segment.b.lat, lonU: segment.lon1 };
+  const p = slerpLatLon(segment.a.lat, segment.a.lon, segment.b.lat, segment.b.lon, f);
+  return { lat: p.lat, lonU: segment.lon0 + lonDelta(p.lon, segment.a.lon) };
+}
+
+/** Precompute great-circle segments and stable unwrapped longitudes. */
+export function buildRoute() {
+  const cities = CITIES;
+  if (cities[0].tSec !== 0 || cities[cities.length - 1].tSec !== DAY_SECONDS) {
+    throw new Error('Route must start at 00:00 and end at 24:00.');
+  }
+
+  const segments = [];
+  const unwrappedLons = [cities[0].lon];
+  let lonU = cities[0].lon;
+
+  for (let i = 0; i < cities.length - 1; i += 1) {
+    const a = cities[i];
+    const b = cities[i + 1];
+    if (b.tSec <= a.tSec) throw new Error(`Route times must increase at ${b.name}.`);
+
+    const lon0 = lonU;
+    const lon1 = lon0 + lonDelta(b.lon, a.lon);
+    unwrappedLons.push(lon1);
+
+    const pts = [];
+    for (let k = 0; k <= TRAIL_SAMPLES; k += 1) {
+      const f = k / TRAIL_SAMPLES;
+      const p = slerpLatLon(a.lat, a.lon, b.lat, b.lon, f);
+      const pLonU = f >= 1 ? lon1 : lon0 + lonDelta(p.lon, a.lon);
+      pts.push({ lat: p.lat, lonU: pLonU, f });
+    }
+
+    segments.push({
+      index: i,
+      a,
+      b,
+      t0: a.tSec,
+      t1: b.tSec,
+      dur: b.tSec - a.tSec,
+      lon0,
+      lon1,
+      pts,
+    });
+    lonU = lon1;
+  }
+
+  return { cities, segments, unwrappedLons };
+}
+
+/** Santa's position and progress at a given second of Christmas Day. */
+export function positionAt(route, tSec) {
+  const t = clamp(tSec, 0, DAY_SECONDS);
+  const { cities, segments } = route;
+
+  let segIndex = segments.findIndex((s) => t <= s.t1 + 1e-9);
+  if (segIndex < 0) segIndex = segments.length - 1;
+  const segment = segments[segIndex];
+  const f = clamp((t - segment.t0) / segment.dur, 0, 1);
+
+  let lat;
+  let lon;
+  let lonU;
+  if (f <= 0) {
+    lat = segment.a.lat;
+    lon = segment.a.lon;
+    lonU = segment.lon0;
+  } else if (f >= 1) {
+    lat = segment.b.lat;
+    lon = segment.b.lon;
+    lonU = segment.lon1;
+  } else {
+    const p = slerpLatLon(segment.a.lat, segment.a.lon, segment.b.lat, segment.b.lon, f);
+    lat = p.lat;
+    lon = p.lon;
+    lonU = segment.lon0 + lonDelta(p.lon, segment.a.lon);
+  }
+
+  let lastCityIndex = 0;
+  for (let i = 0; i < cities.length; i += 1) {
+    if (cities[i].tSec <= t + 1e-6) lastCityIndex = i;
+    else break;
+  }
+
+  const nextCityIndex = lastCityIndex + 1 < cities.length ? lastCityIndex + 1 : -1;
+
+  return {
+    t,
+    lat,
+    lon,
+    lonU,
+    f,
+    segIndex,
+    segment,
+    from: segment.a,
+    to: segment.b,
+    lastCityIndex,
+    nextCityIndex,
+    passedCount: lastCityIndex + 1,
+  };
+}
+
+/** Screen heading (radians, y down) of Santa's travel at the current time. */
+export function headingAt(route, tSec) {
+  const dt = 24;
+  const p1 = positionAt(route, clamp(tSec - dt, 0, DAY_SECONDS));
+  const p2 = positionAt(route, clamp(tSec + dt, 0, DAY_SECONDS));
+  const dx = p2.lonU - p1.lonU;
+  const dy = p2.lat - p1.lat;
+  if (Math.abs(dx) + Math.abs(dy) < 1e-9) return 0;
+  return Math.atan2(-dy, dx);
+}
+
+/** Local arrival time at a stop, for the label's "LOCAL" line. */
+export function localArrivalTime(city, sessionStartMs) {
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: city.tz,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  return formatter.format(new Date(sessionStartMs + city.tSec * 1000));
+}
+
+/** HH:MM for the mission clock (shows 24:00 at the end of Christmas Day). */
+export function formatClock(tSec) {
+  const total = clamp(Math.floor(tSec / 60 + 1e-6), 0, 1440);
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+export function formatDuration(seconds) {
+  const total = Math.max(0, Math.round(seconds / 60));
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  if (hours > 0) return `${hours} h ${String(mins).padStart(2, '0')} min`;
+  return `${mins} min`;
+}

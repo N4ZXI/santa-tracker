@@ -1,0 +1,19 @@
+{
+  "name": "north-pole-flight-command",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A modern, realistic 16:9 Santa delivery tracker for big screens.",
+  "scripts": {
+    "assets": "node scripts/prepare-assets.mjs",
+    "predev": "node scripts/prepare-assets.mjs",
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "prebuild": "node scripts/prepare-assets.mjs",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173"
+  },
+  "devDependencies": {
+    "sharp": "^0.33.5",
+    "vite": "^5.4.11"
+  }
+}
