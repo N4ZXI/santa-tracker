@@ -24,7 +24,6 @@ import { CloudLayer } from './lib/cloud-layer.js';
 import { formatCountdown } from './lib/countdown.js';
 import { KioskMode } from './lib/kiosk-mode.js';
 import { LaunchMoment } from './lib/launch-moment.js';
-import { LocalGuide } from './lib/local-guide.js';
 import { DemoTrek } from './lib/demo-trek.js';
 
 const FIT_ZOOM = 1.0; // Whole world fits a 16:9 stage at this zoom.
@@ -74,12 +73,6 @@ const el = {
   legend: $('legend'),
   finale: $('finale'),
   launchBanner: $('launch-banner'),
-  localCard: $('local-card'),
-  localCity: $('local-city'),
-  localRegion: $('local-region'),
-  localTag: $('local-tag'),
-  localArrival: $('local-arrival'),
-  localEta: $('local-eta'),
   countdown: $('countdown'),
   countdownV: $('countdown-v'),
   dock: $('dock'),
@@ -126,7 +119,6 @@ let earth = null;
 let cloudLayer = null;
 let overlay = null;
 let labels = null;
-let localGuide = null;
 let launchMoment = null;
 let kiosk = null;
 const demoTrek = new DemoTrek();
@@ -830,7 +822,6 @@ function updateAvoidBoxes() {
     el.legend,
     el.mapTools,
     el.finale,
-    el.localCard,
     el.launchBanner,
   ]
     .map((node) => relativeBox(node, pad))
@@ -985,7 +976,6 @@ function frame(timestamp) {
     lastRealClockPaint = timestamp;
     updateRealClocks();
   }
-  localGuide?.update(simMs);
   launchMoment?.update(simMs);
   kiosk?.update(nowMs);
 
@@ -1017,19 +1007,6 @@ async function boot() {
   earth = new EarthRenderer(el.earth, images);
   overlay = new OverlayRenderer(el.fx, borders);
   labels = new LabelLayer(el.labelLayer, route, currentAnchorMs());
-  localGuide = new LocalGuide({
-    card: el.localCard,
-    cityEl: el.localCity,
-    regionEl: el.localRegion,
-    tagEl: el.localTag,
-    arrivalEl: el.localArrival,
-    etaEl: el.localEta,
-    route,
-    userTimeZone,
-    homeLon,
-    referenceMs: currentAnchorMs(),
-  });
-  localGuide.update(state.live ? Date.now() : state.simMs);
   launchMoment = new LaunchMoment({ banner: el.launchBanner, onChange: updateAvoidBoxes });
   cloudLayer = new CloudLayer({
     button: el.btnClouds,
@@ -1084,7 +1061,6 @@ async function boot() {
     refreshSatelliteClouds: () => cloudLayer?.refresh(),
     setCloudsEnabled: (enabled) => cloudLayer?.setEnabled(enabled),
     getCloudState: () => cloudLayer?.getState() ?? {},
-    getLocalState: () => localGuide?.getState() ?? {},
     getKioskState: () => kiosk?.getState() ?? {},
     getLaunchState: () => launchMoment?.getState() ?? {},
     toggleDemo,
