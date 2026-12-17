@@ -258,6 +258,10 @@ button:focus-visible,
   pointer-events: none;
 }
 
+.top-right > * {
+  pointer-events: auto;
+}
+
 .mode-badge {
   display: inline-flex;
   align-items: center;
