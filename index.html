@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#030814" />
+    <meta
+      name="description"
+      content="North Pole Flight Command — a modern 16:9 Santa tracker with live day/night terminator, city lights and a golden sparkle trail. For entertainment only."
+    />
+    <title>Santa Tracker · North Pole Flight Command</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23081226' stroke='%23f3c463' stroke-width='3'/%3E%3Cpath d='M32 8l4 20 20 4-20 4-4 20-4-20-20-4 20-4z' fill='%23f7d488'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div id="viewport">
+      <main id="stage" aria-label="Santa Tracker mission display">
+        <!-- Map layers -->
+        <canvas id="earth-canvas" aria-label="World map with daylight, night and city lights"></canvas>
+        <canvas id="fx-canvas" aria-hidden="true"></canvas>
+        <div class="atmosphere" aria-hidden="true"></div>
+        <div id="label-layer" aria-hidden="true"></div>
+
+        <!-- HUD -->
+        <div class="hud">
+          <header class="topbar">
+            <div class="brand">
+              <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true">
+                <defs>
+                  <linearGradient id="emblemGold" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0" stop-color="#ffeab4" />
+                    <stop offset="0.5" stop-color="#f3c463" />
+                    <stop offset="1" stop-color="#bf852f" />
+                  </linearGradient>
+                </defs>
+                <circle cx="32" cy="32" r="30" fill="rgba(7,13,26,.82)" stroke="url(#emblemGold)" stroke-width="1.6" />
+                <circle cx="32" cy="32" r="25" fill="none" stroke="rgba(247,201,107,.30)" stroke-width="0.9" stroke-dasharray="1.2 4.2" />
+                <path d="M32 8.5 L34.7 29.3 L55.5 32 L34.7 34.7 L32 55.5 L29.3 34.7 L8.5 32 L29.3 29.3 Z" fill="url(#emblemGold)" />
+                <path d="M32 18.5 L33.8 30.2 L45.5 32 L33.8 33.8 L32 45.5 L30.2 33.8 L18.5 32 L30.2 30.2 Z" fill="#fff6dd" opacity="0.92" transform="rotate(45 32 32)" />
+                <circle cx="32" cy="32" r="3.2" fill="#0a1426" stroke="#fff0c8" stroke-width="1.1" />
+              </svg>
+              <div class="brand-copy">
+                <div class="brand-eyebrow">North Pole Flight Command</div>
+                <h1 class="brand-title">Santa <span>Tracker</span></h1>
+                <div class="brand-sub" id="brand-sub">Christmas Day · 25 December</div>
+              </div>
+            </div>
+
+            <div class="top-right">
+              <button class="live-btn" id="live-btn" type="button" hidden title="Sync the sleigh with the real UTC clock">
+                Go live
+              </button>
+              <div class="mode-badge" id="mode-badge" title="An entertainment simulation, not a real flight">
+                <span class="mode-dot"></span>
+                <span id="mode-text">Entertainment simulation</span>
+              </div>
+              <div class="clock-panel glass" aria-label="Current clocks">
+                <div class="clock-block">
+                  <div class="clock-k">UTC now · <span id="utc-date">25 DEC</span></div>
+                  <div class="clock-v" id="utc-clock">00:00:00</div>
+                </div>
+                <span class="clock-sep" aria-hidden="true"></span>
+                <div class="clock-block">
+                  <div class="clock-k">Your time · <span id="local-zone">LOCAL</span></div>
+                  <div class="clock-v" id="local-clock">00:00:00</div>
+                </div>
+              </div>
+              <button class="icon-btn glass" id="btn-fullscreen" type="button" title="Fullscreen (F)" aria-label="Toggle fullscreen">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          <section class="status-card glass" id="status-card" aria-label="Santa's status">
+            <div class="status-head">
+              <span class="eyebrow">Santa status</span>
+              <span class="status-pill" id="status-pill">
+                <i></i>
+                <span id="status-text">In flight</span>
+              </span>
+            </div>
+            <div class="status-now">
+              <div class="micro" id="latest-micro">Latest delivery · United Kingdom</div>
+              <div class="status-place" id="status-place">London</div>
+              <div class="status-next">
+                <span class="next-k" id="next-k">Next</span>
+                <span class="next-name" id="next-stop">Cardiff, Wales</span>
+                <span class="next-dot" id="next-dot">·</span>
+                <span class="next-eta" id="next-eta">in 2 min</span>
+              </div>
+            </div>
+            <div class="stats-row">
+              <div class="stat">
+                <span class="stat-k">Gifts delivered</span>
+                <span class="stat-v" id="stat-gifts">0</span>
+              </div>
+              <div class="stat stat-right">
+                <span class="stat-k">Stops visited</span>
+                <span class="stat-v" id="stat-stops">1 / 56</span>
+              </div>
+            </div>
+            <div class="route-bar" aria-hidden="true"><i id="route-fill"></i></div>
+          </section>
+
+          <aside class="map-tools" id="map-tools" aria-label="Map controls">
+            <button class="tool-btn glass" id="btn-zoom-in" type="button" title="Zoom in" aria-label="Zoom in">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+            </button>
+            <button class="tool-btn glass" id="btn-zoom-out" type="button" title="Zoom out" aria-label="Zoom out">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+            </button>
+            <button class="tool-btn glass" id="btn-reset-view" type="button" title="Whole world view" aria-label="Reset to whole world view">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.7" />
+                <path d="M3.8 12h16.4M12 3.8c2.4 2.3 3.6 5 3.6 8.2s-1.2 5.9-3.6 8.2c-2.4-2.3-3.6-5-3.6-8.2s1.2-5.9 3.6-8.2z" fill="none" stroke="currentColor" stroke-width="1.5" />
+              </svg>
+            </button>
+            <button class="tool-btn glass is-active" id="btn-follow" type="button" title="Follow Santa" aria-label="Follow Santa" aria-pressed="true">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8" />
+                <path d="M12 2.5v3.2M12 18.3v3.2M2.5 12h3.2M18.3 12h3.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            </button>
+          </aside>
+
+          <div class="legend glass" id="legend" aria-label="Map legend">
+            <div class="legend-item"><span class="swatch swatch-day"></span>Daylight</div>
+            <div class="legend-item"><span class="swatch swatch-night"></span>Night</div>
+            <div class="legend-item"><span class="swatch swatch-lights"></span>City lights</div>
+            <div class="legend-item"><span class="swatch swatch-trail"></span>Santa's trail</div>
+          </div>
+
+          <div class="finale glass" id="finale" hidden>
+            <span class="finale-star">✦</span>
+            <div>
+              <strong>Delivery complete</strong>
+              <span>Santa is home for Christmas. Merry Christmas!</span>
+            </div>
+          </div>
+
+          <footer class="dock glass" id="dock">
+            <div class="transport">
+              <button class="play-btn" id="btn-play" type="button" title="Play (Space)" aria-label="Play">
+                <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z" fill="currentColor" /></svg>
+                <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.4" y="5" width="4.1" height="14" rx="1.2" fill="currentColor" /><rect x="13.5" y="5" width="4.1" height="14" rx="1.2" fill="currentColor" /></svg>
+              </button>
+              <button class="ghost-btn" id="btn-restart" type="button" title="Restart from 00:00 UTC" aria-label="Restart from 00:00 UTC">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3M3.5 4.6v5h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              </button>
+            </div>
+
+            <div class="timeline">
+              <div class="timeline-top">
+                <div class="timeline-now">
+                  <span class="eyebrow">Mission time</span>
+                  <span class="sim-clock" id="sim-clock">00:06</span>
+                  <span class="sim-utc">UTC</span>
+                  <span class="sim-date" id="sim-date">25 DEC</span>
+                </div>
+                <div class="timeline-note">GMT-0 departure 00:00 <span>·</span> Home 24:00</div>
+              </div>
+              <div
+                class="track-wrap"
+                id="track-wrap"
+                role="slider"
+                tabindex="0"
+                aria-label="Christmas Day mission time"
+                aria-valuemin="0"
+                aria-valuemax="1440"
+                aria-valuenow="6"
+              >
+                <div class="track"></div>
+                <div class="track-fill" id="track-fill"></div>
+                <div class="track-ticks" id="track-ticks" aria-hidden="true"></div>
+                <div class="track-thumb" id="track-thumb"></div>
+                <div class="track-tip" id="track-tip" hidden></div>
+              </div>
+            </div>
+
+            <div class="speed-block">
+              <div class="speed-head">
+                <span class="eyebrow">Speed</span>
+                <span class="speed-note" id="speed-note">10 MIN / SEC</span>
+              </div>
+              <div class="speed-chips" role="group" aria-label="Playback speed">
+                <button class="speed-chip" type="button" data-speed="1" title="Real time">1×</button>
+                <button class="speed-chip" type="button" data-speed="60" title="1 minute per second">60×</button>
+                <button class="speed-chip" type="button" data-speed="600" title="10 minutes per second">600×</button>
+                <button class="speed-chip" type="button" data-speed="1800" title="30 minutes per second">1800×</button>
+              </div>
+            </div>
+          </footer>
+        </div>
+
+        <!-- Loading screen -->
+        <div id="loader">
+          <div class="loader-inner">
+            <svg class="loader-emblem" viewBox="0 0 64 64" aria-hidden="true">
+              <circle cx="32" cy="32" r="30" fill="rgba(7,13,26,.82)" stroke="#f3c463" stroke-width="1.4" />
+              <path d="M32 8.5 L34.7 29.3 L55.5 32 L34.7 34.7 L32 55.5 L29.3 34.7 L8.5 32 L29.3 29.3 Z" fill="#f7d488" />
+              <circle cx="32" cy="32" r="3.2" fill="#0a1426" stroke="#fff0c8" stroke-width="1.1" />
+            </svg>
+            <div class="loader-kicker">North Pole Flight Command</div>
+            <div class="loader-title">Santa Tracker</div>
+            <div class="loader-bar"><i id="loader-fill"></i></div>
+            <div class="loader-msg" id="loader-msg">Loading the flight map…</div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
