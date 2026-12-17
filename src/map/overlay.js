@@ -23,6 +23,18 @@ function fourPointStar(ctx, x, y, radius, waist, rotation) {
   ctx.fill();
 }
 
+/** Rounded rectangle path for small map badges. */
+function roundRect(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
 /**
  * Canvas layer above the WebGL Earth:
  * country borders, graticule, golden sparkle trail, arrival rings, leader lines and Santa's glow.
@@ -49,7 +61,7 @@ export class OverlayRenderer {
     }
   }
 
-  draw({ t, route, camera, windowSec, placed, active, realTime }) {
+  draw({ t, route, camera, windowSec, placed, active, realTime, sun, santaActive = true }) {
     const { ctx, w, h } = this;
     const u = w / 1920; // 1.0 at the 1920x1080 design size; scales with the stage
     const proj = createProjection(w, h, camera);
@@ -61,15 +73,19 @@ export class OverlayRenderer {
     this.drawGraticule(proj, u);
     this.drawBorders(proj, u);
 
-    const tailStart = Math.max(0, t - RECENT_TRAIL_SECONDS);
-    const trail = this.buildTrail(route, tailStart, t);
+    if (santaActive) {
+      const tailStart = Math.max(0, t - RECENT_TRAIL_SECONDS);
+      const trail = this.buildTrail(route, tailStart, t);
 
-    const zoomAmp = clamp(1 + 0.16 * (camera.zoom - 1), 1, 1.7);
-    const sparkAmp = clamp(1 + 0.12 * (camera.zoom - 1), 1, 1.6);
-    if (trail.length >= 2) this.drawFadingTrail(proj, trail, u, zoomAmp, tailStart, t);
+      const zoomAmp = clamp(1 + 0.16 * (camera.zoom - 1), 1, 1.7);
+      const sparkAmp = clamp(1 + 0.12 * (camera.zoom - 1), 1, 1.6);
+      if (trail.length >= 2) this.drawFadingTrail(proj, trail, u, zoomAmp, tailStart, t);
 
-    this.drawStardust(route, t, realTime, u, proj, sparkAmp);
-    this.drawCityMarks(active, placed, t, windowSec, realTime, u, proj);
+      this.drawStardust(route, t, realTime, u, proj, sparkAmp);
+      this.drawCityMarks(active, placed, t, windowSec, realTime, u, proj);
+    }
+
+    if (sun) this.drawSunMarker(sun, proj, u, realTime);
   }
 
   buildTrail(route, fromT, toT) {
@@ -310,6 +326,67 @@ export class OverlayRenderer {
       ctx.arc(p.x, p.y, 2.1 * u, 0, TAU);
       ctx.fill();
     }
+    ctx.restore();
+  }
+
+  /** Small SUN badge at the subsolar point (where the sun is at high noon). */
+  drawSunMarker(sun, proj, u, realTime) {
+    const { ctx, w, h } = this;
+    const p = proj.project(sun.declDeg, sun.subLonDeg);
+    const margin = 46 * u;
+    if (p.x < margin || p.x > w - margin || p.y < margin || p.y > h - margin) return;
+
+    ctx.save();
+    const pulse = 0.94 + 0.06 * Math.sin(realTime * 1.7);
+
+    const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 34 * u);
+    glow.addColorStop(0, 'rgba(255, 228, 154, 0.46)');
+    glow.addColorStop(0.45, 'rgba(255, 190, 90, 0.16)');
+    glow.addColorStop(1, 'rgba(255, 170, 60, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 34 * u, 0, TAU);
+    ctx.fill();
+
+    ctx.strokeStyle = '#ffe2a0';
+    ctx.lineWidth = 1.6 * u;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 8; i += 1) {
+      const angle = (i * Math.PI) / 4 + realTime * 0.06;
+      const r0 = 9.5 * u * pulse;
+      const r1 = (i % 2 === 0 ? 15.5 : 13) * u * pulse;
+      ctx.beginPath();
+      ctx.moveTo(p.x + Math.cos(angle) * r0, p.y + Math.sin(angle) * r0);
+      ctx.lineTo(p.x + Math.cos(angle) * r1, p.y + Math.sin(angle) * r1);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#ffe9a8';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 6.4 * u * pulse, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#fff8e0';
+    ctx.beginPath();
+    ctx.arc(p.x - 1.4 * u, p.y - 1.4 * u, 2.4 * u, 0, TAU);
+    ctx.fill();
+
+    const label = 'SUN';
+    ctx.font = `700 ${9.5 * u}px Sora, "Segoe UI", sans-serif`;
+    const textW = ctx.measureText(label).width;
+    const pillW = textW + 14 * u;
+    const pillH = 17 * u;
+    const pillX = p.x - pillW / 2;
+    const pillY = p.y + 19 * u;
+    ctx.fillStyle = 'rgba(6, 12, 24, 0.84)';
+    ctx.strokeStyle = 'rgba(255, 214, 130, 0.58)';
+    ctx.lineWidth = 1 * u;
+    roundRect(ctx, pillX, pillY, pillW, pillH, 8.5 * u);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffe9b2';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, p.x, pillY + pillH / 2 + 0.5 * u);
     ctx.restore();
   }
 
