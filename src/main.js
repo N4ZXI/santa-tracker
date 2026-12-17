@@ -19,6 +19,7 @@ import {
 import { solarPosition } from './lib/astro.js';
 import { clamp, createProjection, smoothstep } from './lib/geo.js';
 import { getUserTimeZone, timeZoneCenterLon } from './lib/timezone.js';
+import { fetchLatestSatelliteClouds } from './lib/satellite-clouds.js';
 
 const FIT_ZOOM = 1.0; // Whole world fits a 16:9 stage at this zoom.
 const MIN_ZOOM = 1.0;
@@ -36,6 +37,7 @@ const el = {
   fx: $('fx-canvas'),
   labelLayer: $('label-layer'),
   brandSub: $('brand-sub'),
+  cloudSource: $('cloud-source'),
   liveBtn: $('live-btn'),
   modeBadge: $('mode-badge'),
   modeText: $('mode-text'),
@@ -604,6 +606,12 @@ const fmtUtcDate = new Intl.DateTimeFormat('en-GB', {
   day: '2-digit',
   month: 'short',
 });
+const fmtCloudTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
 const fmtLocalTime = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit',
   minute: '2-digit',
@@ -803,6 +811,64 @@ async function loadAssets() {
   };
 }
 
+// ---------- Live satellite clouds ----------
+
+const CLOUD_REFRESH_MS = 15 * 60 * 1000; // NOAA updates hourly; check for a new frame often.
+const CLOUD_RETRY_MS = 2 * 60 * 1000;
+let cloudRefreshTimer = 0;
+let cloudRefreshInFlight = false;
+let cloudStatus = 'loading';
+let cloudStamp = null;
+
+function setCloudLegend(status, timeMs = null) {
+  if (!el.cloudSource) return;
+  if (status === 'live') {
+    const stamp = timeMs ? `${fmtCloudTime.format(new Date(timeMs))} UTC` : 'live';
+    setText(el.cloudSource, `Satellite clouds · ${stamp}`);
+    el.cloudSource.title = timeMs
+      ? `Cloud cover from NOAA/NESDIS GMGSI infrared satellite imagery, latest frame ${stamp}.`
+      : 'Cloud cover from the latest NOAA/NESDIS GMGSI infrared satellite imagery.';
+  } else if (status === 'fallback') {
+    setText(el.cloudSource, 'Satellite clouds · fallback');
+    el.cloudSource.title =
+      'Live NOAA satellite imagery is unavailable. Showing the built-in cloud layer.';
+  } else {
+    setText(el.cloudSource, 'Satellite clouds · loading');
+    el.cloudSource.title = 'Loading the latest NOAA satellite cloud imagery.';
+  }
+}
+
+async function refreshSatelliteClouds() {
+  if (cloudRefreshInFlight) return;
+  cloudRefreshInFlight = true;
+  if (cloudStatus === 'loading') setCloudLegend('loading');
+  let nextDelay = CLOUD_REFRESH_MS;
+
+  try {
+    const { canvas, time, timeMs } = await fetchLatestSatelliteClouds();
+    if (earth) {
+      const stamp = time || 'latest';
+      if (stamp !== cloudStamp) {
+        earth.setClouds(canvas, { live: true });
+        cloudStamp = stamp;
+      }
+      cloudStatus = 'live';
+      setCloudLegend('live', timeMs);
+    }
+  } catch (error) {
+    console.warn('Live satellite clouds unavailable; keeping the fallback layer.', error);
+    nextDelay = CLOUD_RETRY_MS;
+    if (cloudStatus !== 'live') {
+      cloudStatus = 'fallback';
+      setCloudLegend('fallback');
+    }
+  } finally {
+    cloudRefreshInFlight = false;
+    clearTimeout(cloudRefreshTimer);
+    cloudRefreshTimer = setTimeout(refreshSatelliteClouds, nextDelay);
+  }
+}
+
 // ---------- Main loop ----------
 
 function frame(timestamp) {
@@ -926,7 +992,16 @@ async function boot() {
     resize,
     userTimeZone,
     homeLon,
+    refreshSatelliteClouds,
+    getCloudState: () => ({
+      status: cloudStatus,
+      stamp: cloudStamp,
+      live: Boolean(earth?.cloudsLive),
+    }),
   };
+
+  // Fetch the latest satellite clouds after the map is built, without delaying startup.
+  refreshSatelliteClouds();
 
   requestAnimationFrame((timestamp) => {
     frame.last = timestamp;
