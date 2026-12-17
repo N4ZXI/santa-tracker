@@ -628,6 +628,22 @@ button:focus-visible,
   box-shadow: 0 0.45rem 1.4rem rgba(243, 196, 99, 0.32);
 }
 
+#btn-clouds .cloud-off-slash {
+  display: none;
+}
+
+#btn-clouds[aria-pressed="false"] {
+  color: var(--dim);
+}
+
+#btn-clouds[aria-pressed="false"] .cloud-off-slash {
+  display: block;
+}
+
+#btn-clouds[aria-pressed="false"]:hover {
+  color: var(--gold-hi);
+}
+
 /* ---------- Legend ---------- */
 
 .legend {
@@ -652,6 +668,11 @@ button:focus-visible,
   text-transform: uppercase;
   color: #bcc9db;
   white-space: nowrap;
+  transition: opacity 0.18s ease;
+}
+
+.legend-item.is-off {
+  opacity: 0.42;
 }
 
 .swatch {
@@ -679,9 +700,9 @@ button:focus-visible,
 
 .swatch-lights {
   background:
-    radial-gradient(circle at 22% 50%, #ffe2a0 0 0.14rem, transparent 0.17rem),
-    radial-gradient(circle at 50% 35%, #ffd27a 0 0.11rem, transparent 0.14rem),
-    radial-gradient(circle at 76% 62%, #fff0c8 0 0.13rem, transparent 0.16rem);
+    radial-gradient(circle at 22% 50%, #e6c583 0 0.14rem, transparent 0.17rem),
+    radial-gradient(circle at 50% 35%, #e8bd6b 0 0.11rem, transparent 0.14rem),
+    radial-gradient(circle at 76% 62%, #ead7b1 0 0.13rem, transparent 0.16rem);
 }
 
 .swatch-trail {
