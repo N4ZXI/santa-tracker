@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#030814" />
     <meta
       name="description"
-      content="North Pole Flight Command — a modern 16:9 Santa tracker with live day/night terminator, time-zone map centering, SUN marker, city lights and a golden sparkle trail. For entertainment only."
+      content="North Pole Flight Command — a modern 16:9 Santa tracker with live day/night terminator, current satellite clouds, time-zone map centering, SUN marker, city lights and a golden sparkle trail. For entertainment only."
     />
     <title>Santa Tracker · North Pole Flight Command</title>
     <link
@@ -18,7 +18,7 @@
     <div id="viewport">
       <main id="stage" aria-label="Santa Tracker mission display">
         <!-- Map layers -->
-        <canvas id="earth-canvas" aria-label="World map with daylight, night and city lights"></canvas>
+        <canvas id="earth-canvas" aria-label="World map with daylight, night, satellite clouds and city lights"></canvas>
         <canvas id="fx-canvas" aria-hidden="true"></canvas>
         <div class="atmosphere" aria-hidden="true"></div>
         <div id="label-layer" aria-hidden="true"></div>
@@ -130,6 +130,7 @@
           <div class="legend glass" id="legend" aria-label="Map legend">
             <div class="legend-item"><span class="swatch swatch-day"></span>Daylight</div>
             <div class="legend-item"><span class="swatch swatch-night"></span>Night</div>
+            <div class="legend-item"><span class="swatch swatch-clouds"></span><span id="cloud-source">Satellite clouds</span></div>
             <div class="legend-item"><span class="swatch swatch-lights"></span>City lights</div>
             <div class="legend-item"><span class="swatch swatch-trail"></span>Santa's trail</div>
           </div>
