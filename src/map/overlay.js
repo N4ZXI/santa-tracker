@@ -1,0 +1,415 @@
+import { clamp, createProjection } from '../lib/geo.js';
+import { RECENT_TRAIL_SECONDS, TRAIL_SAMPLES, pointAlongSegment } from '../lib/route.js';
+
+const TAU = Math.PI * 2;
+
+function hash(n) {
+  const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/** Small four-point star, drawn in the current fill style. */
+function fourPointStar(ctx, x, y, radius, waist, rotation) {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i += 1) {
+    const r = i % 2 === 0 ? radius : radius * waist;
+    const angle = rotation + (i * Math.PI) / 4;
+    const px = x + Math.cos(angle) * r;
+    const py = y + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+/**
+ * Canvas layer above the WebGL Earth:
+ * country borders, graticule, golden sparkle trail, arrival rings, leader lines and Santa's glow.
+ */
+export class OverlayRenderer {
+  constructor(canvas, borders) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.borderLines = borders?.lines || [];
+    this.w = 1;
+    this.h = 1;
+    this.dpr = 1;
+  }
+
+  resize(width, height, dpr) {
+    this.w = width;
+    this.h = height;
+    this.dpr = dpr;
+    const bw = Math.max(1, Math.round(width * dpr));
+    const bh = Math.max(1, Math.round(height * dpr));
+    if (this.canvas.width !== bw || this.canvas.height !== bh) {
+      this.canvas.width = bw;
+      this.canvas.height = bh;
+    }
+  }
+
+  draw({ t, route, camera, windowSec, placed, active, realTime }) {
+    const { ctx, w, h } = this;
+    const u = w / 1920; // 1.0 at the 1920x1080 design size; scales with the stage
+    const proj = createProjection(w, h, camera);
+    this.proj = proj;
+
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    this.drawGraticule(proj, u);
+    this.drawBorders(proj, u);
+
+    const fullTrail = this.buildTrail(route, 0, t);
+    const recentTrail = this.buildTrail(route, Math.max(0, t - RECENT_TRAIL_SECONDS), t);
+
+    const zoomAmp = clamp(1 + 0.16 * (camera.zoom - 1), 1, 1.7);
+    const sparkAmp = clamp(1 + 0.12 * (camera.zoom - 1), 1, 1.6);
+    if (fullTrail.length >= 2) this.strokeTrail(proj, fullTrail, u, 0.72, zoomAmp);
+    if (recentTrail.length >= 2) this.strokeTrail(proj, recentTrail, u, 1.0, zoomAmp);
+
+    this.drawStardust(route, t, realTime, u, proj, sparkAmp);
+    this.drawCityMarks(active, placed, t, windowSec, realTime, u, proj);
+  }
+
+  buildTrail(route, fromT, toT) {
+    const points = [];
+    for (const seg of route.segments) {
+      if (seg.t1 <= fromT) continue;
+      if (seg.t0 >= toT) break;
+
+      const f0 = clamp((Math.max(fromT, seg.t0) - seg.t0) / seg.dur, 0, 1);
+      const f1 = clamp((toT - seg.t0) / seg.dur, 0, 1);
+      if (f1 <= f0) continue;
+
+      if (points.length === 0) points.push(pointAlongSegment(seg, f0));
+
+      for (let k = 1; k < TRAIL_SAMPLES; k += 1) {
+        const f = k / TRAIL_SAMPLES;
+        if (f > f0 + 1e-6 && f < f1 - 1e-6) {
+          points.push({ lat: seg.pts[k].lat, lonU: seg.pts[k].lonU });
+        }
+      }
+
+      const endPoint = pointAlongSegment(seg, f1);
+      const last = points[points.length - 1];
+      if (
+        !last ||
+        Math.abs(last.lat - endPoint.lat) > 1e-7 ||
+        Math.abs(last.lonU - endPoint.lonU) > 1e-7
+      ) {
+        points.push(endPoint);
+      }
+    }
+    return points;
+  }
+
+  strokeTrail(proj, points, u, strength, amp = 1) {
+    const { ctx } = this;
+    const tracePath = () => {
+      ctx.beginPath();
+      for (let i = 0; i < points.length; i += 1) {
+        const p = proj.screen(points[i].lonU, points[i].lat);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+    };
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Dark underlay keeps the gold readable over bright city lights and daylight clouds.
+    tracePath();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.58 * strength;
+    ctx.strokeStyle = '#130c04';
+    ctx.lineWidth = 6.4 * u * amp;
+    ctx.shadowColor = 'rgba(8, 6, 2, 0.9)';
+    ctx.shadowBlur = 11 * u * amp;
+    ctx.stroke();
+
+    // Wide amber aura
+    tracePath();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.46 * strength;
+    ctx.strokeStyle = '#ffb54a';
+    ctx.lineWidth = 8.4 * u * amp;
+    ctx.shadowColor = 'rgba(255, 170, 64, 0.95)';
+    ctx.shadowBlur = 22 * u * amp;
+    ctx.stroke();
+
+    // Inner gold glow
+    tracePath();
+    ctx.globalAlpha = 0.70 * strength;
+    ctx.strokeStyle = '#ffd17a';
+    ctx.lineWidth = 2.8 * u * amp;
+    ctx.shadowColor = 'rgba(255, 196, 100, 0.9)';
+    ctx.shadowBlur = 10 * u * amp;
+    ctx.stroke();
+
+    // Bright core
+    tracePath();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.97 * Math.min(1, strength + 0.1);
+    ctx.strokeStyle = '#fff4d6';
+    ctx.lineWidth = 1.55 * u * amp;
+    ctx.shadowBlur = 0;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawStardust(route, t, realTime, u, proj, sparkAmp = 1) {
+    const { ctx, w, h } = this;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (const seg of route.segments) {
+      if (seg.t0 > t) break;
+      const fEnd = clamp((t - seg.t0) / seg.dur, 0, 1);
+      const ageOfSegment = t - seg.t0;
+
+      for (let k = 0; k <= 8; k += 1) {
+        const f = k / 8;
+        if (f > fEnd + 1e-6) break;
+        const age = ageOfSegment - f * seg.dur;
+        const recent = age < RECENT_TRAIL_SECONDS;
+        const count = recent ? 6 : 3;
+
+        const geo = pointAlongSegment(seg, f);
+        const base = proj.screen(geo.lonU, geo.lat);
+
+        for (let j = 0; j < count; j += 1) {
+          const seed = seg.index * 97.13 + k * 13.7 + j * 7.31 + 1.7;
+          const h1 = hash(seed);
+          const h2 = hash(seed + 1.37);
+          const h3 = hash(seed + 2.91);
+          const h4 = hash(seed + 4.19);
+
+          const side = h1 < 0.5 ? -1 : 1;
+          const dist = (2.5 + h2 * Math.sqrt(h2) * 27) * u * sparkAmp;
+          const x = base.x + side * dist + (h3 - 0.5) * 9 * u;
+          const y = base.y + (h4 - 0.5) * 18 * u - (recent ? (1 + h3 * 7) * u : 0);
+          if (x < -24 || x > w + 24 || y < -24 || y > h + 24) continue;
+
+          const twinkle = 0.55 + 0.45 * Math.sin(realTime * (1.2 + h3 * 2.6) + h1 * 30 + j * 1.9);
+          const oldFade = recent
+            ? 1
+            : clamp(1 - (age - RECENT_TRAIL_SECONDS) / 14400, 0.2, 1);
+          const alpha =
+            (recent ? 1.0 : 0.62) * Math.max(0.1, 0.35 + 0.65 * twinkle) * oldFade;
+          const r = (recent ? 1.45 + h4 * 3.25 : 1.05 + h4 * 2.15) * u * sparkAmp;
+          const flare = h2 > 0.80 ? 1.7 : 1;
+
+          ctx.globalAlpha = Math.min(1, alpha);
+          ctx.fillStyle = h3 > 0.62 ? '#ffd27a' : h3 > 0.28 ? '#ffe4a8' : '#fff1cf';
+          if (recent && (r * flare > 1.9 * u || h2 > 0.84)) {
+            fourPointStar(ctx, x, y, r * flare * 1.25, 0.2, h1 * 3.14 + realTime * 0.2 * (h3 - 0.5));
+          } else {
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, TAU);
+            ctx.fill();
+          }
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  drawCityMarks(active, placed, t, windowSec, realTime, u, proj) {
+    const { ctx, w, h } = this;
+    ctx.save();
+
+    // Thin leader lines from each city dot to its callout card.
+    if (placed && placed.length) {
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(0.75, 1.0 * u);
+      ctx.strokeStyle = 'rgba(255, 226, 166, 0.52)';
+      for (const item of placed) {
+        ctx.beginPath();
+        ctx.moveTo(item.px, item.py);
+        ctx.lineTo(item.cx, item.cy);
+        ctx.stroke();
+      }
+    }
+
+    ctx.globalCompositeOperation = 'lighter';
+    for (const city of active) {
+      const p = proj.project(city.lat, city.lon);
+      if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) continue;
+
+      const age = Math.max(0, t - city.tSec);
+      const freshWindow = Math.max(15 * 60, windowSec * 0.55);
+      const fresh = t >= city.tSec && age <= freshWindow;
+      const stale = clamp(age / Math.max(1, windowSec), 0, 1);
+
+      // Expanding delivery pulse for recent arrivals.
+      if (fresh) {
+        for (let k = 0; k < 2; k += 1) {
+          const phase = (realTime * 0.62 + k * 0.5 + city.id * 0.19) % 1;
+          const radius = (5 + phase * 25) * u;
+          ctx.globalAlpha = (1 - phase) * (1 - phase) * 0.6 * (1 - stale * 0.5);
+          ctx.strokeStyle = '#ffd98a';
+          ctx.lineWidth = 1.4 * u;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, radius, 0, TAU);
+          ctx.stroke();
+        }
+      }
+
+      // Solid pin at the city.
+      const pulse = 0.82 + 0.18 * Math.sin(realTime * 2.4 + city.id);
+      ctx.globalAlpha = 0.95 * (1 - stale * 0.35);
+      ctx.fillStyle = '#ffe7b0';
+      fourPointStar(ctx, p.x, p.y, 5.6 * u * pulse, 0.24, Math.PI / 4);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#fffaf0';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.1 * u, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  drawSantaGlow(point, realTime, u) {
+    const { ctx, w, h } = this;
+    const { x, y } = point;
+    if (x < -80 || x > w + 80 || y < -80 || y > h + 80) return;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, 52 * u);
+    glow.addColorStop(0, 'rgba(255, 224, 154, 0.42)');
+    glow.addColorStop(0.36, 'rgba(255, 184, 86, 0.17)');
+    glow.addColorStop(1, 'rgba(255, 160, 60, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y, 52 * u, 0, TAU);
+    ctx.fill();
+
+    const pulse = 0.72 + 0.28 * Math.sin(realTime * 2.1);
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = '#fff4d4';
+    fourPointStar(ctx, x, y, (21 + 5 * pulse) * u, 0.075, realTime * 0.22);
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = '#ffd68c';
+    fourPointStar(ctx, x, y, (12 + 3 * pulse) * u, 0.07, realTime * 0.22 + Math.PI / 4);
+
+    // Drifting golden embers around the sleigh.
+    for (let i = 0; i < 18; i += 1) {
+      const seed = i * 11.7 + 3.1;
+      const period = 1.9 + hash(seed) * 2.0;
+      const phase = ((realTime + hash(seed + 1) * period) / period) % 1;
+      const angle = hash(seed + 2) * TAU;
+      const drift = (7 + phase * 38) * u;
+      const ex = x + Math.cos(angle) * drift + Math.sin(realTime * 1.3 + i) * 3 * u;
+      const ey = y + Math.sin(angle) * drift * 0.72 - phase * 12 * u;
+      const alpha = (1 - phase) * (0.35 + 0.65 * hash(seed + 3));
+      const r = (0.9 + hash(seed + 4) * 1.6) * u;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#ffe2a0';
+      if (i % 5 === 0) {
+        fourPointStar(ctx, ex, ey, r * 2.7, 0.2, realTime * 0.5 + i);
+      } else {
+        ctx.beginPath();
+        ctx.arc(ex, ey, r, 0, TAU);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  drawGraticule(proj, u) {
+    const { ctx, w, h } = this;
+    const { camera, pxPerDeg, cx, cy } = proj;
+    if (camera.zoom < 1.02) return;
+
+    const latTop = camera.lat + h / 2 / pxPerDeg;
+    const latBottom = camera.lat - h / 2 / pxPerDeg;
+    const minLat = Math.max(-85, latBottom);
+    const maxLat = Math.min(85, latTop);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(188, 216, 255, 0.05)';
+    ctx.lineWidth = Math.max(0.6, 0.9 * u);
+
+    // Latitude circles
+    for (let lat = -60; lat <= 60; lat += 30) {
+      const y = cy - (lat - camera.lat) * pxPerDeg;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    // Longitude meridians
+    const centerIndex = Math.round(camera.lon / 30);
+    for (let i = -12; i <= 12; i += 1) {
+      const lonU = (centerIndex + i) * 30;
+      const x = cx + (lonU - camera.lon) * pxPerDeg;
+      if (x < -2 || x > w + 2) continue;
+      const y1 = cy - (maxLat - camera.lat) * pxPerDeg;
+      const y2 = cy - (minLat - camera.lat) * pxPerDeg;
+      ctx.beginPath();
+      ctx.moveTo(x, y1);
+      ctx.lineTo(x, y2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  drawBorders(proj, u) {
+    const { ctx } = this;
+    const { camera, pxPerDeg, cx, cy } = proj;
+    if (!this.borderLines.length) return;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 238, 205, 0.115)';
+    ctx.lineWidth = Math.max(0.55, 0.72 * u);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+
+    const pad = 40;
+    for (const line of this.borderLines) {
+      const shift = 360 * Math.round((camera.lon - line[0][0]) / 360);
+      let prevLon = line[0][0] + shift;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      const projected = [];
+
+      for (let i = 0; i < line.length; i += 1) {
+        const rawLon = line[i][0];
+        const lat = line[i][1];
+        let lonU;
+        if (i === 0) {
+          lonU = rawLon + shift;
+        } else {
+          lonU = rawLon + 360 * Math.round((prevLon - rawLon) / 360);
+        }
+        prevLon = lonU;
+        const x = cx + (lonU - camera.lon) * pxPerDeg;
+        const y = cy - (lat - camera.lat) * pxPerDeg;
+        projected.push(x, y);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+
+      if (maxX < -pad || minX > this.w + pad || maxY < -pad || minY > this.h + pad) continue;
+
+      ctx.moveTo(projected[0], projected[1]);
+      for (let i = 2; i < projected.length; i += 2) {
+        ctx.lineTo(projected[i], projected[i + 1]);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
