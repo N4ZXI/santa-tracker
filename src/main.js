@@ -4,13 +4,15 @@ import { OverlayRenderer } from './map/overlay.js';
 import { LabelLayer } from './ui/labels.js';
 import {
   DAY_SECONDS,
+  DAY_MS,
   TOTAL_GIFTS,
   buildRoute,
   formatDuration,
-  getSession,
   headingAt,
   positionAt,
   formatClock,
+  utcSecondsOfDay,
+  occurrenceAtOrBefore,
 } from './lib/route.js';
 import { solarPosition } from './lib/astro.js';
 import { clamp, createProjection, smoothstep } from './lib/geo.js';
@@ -81,14 +83,14 @@ const el = {
 };
 
 const route = buildRoute();
-const session = getSession();
 const params = new URLSearchParams(window.location.search);
+const bootNow = Date.now();
 
 const state = {
-  t: 6 * 60, // Open on a lively 00:06 UTC view above London; press play to fly.
+  live: true, // Live follows the real UTC clock; replay freezes or plays a past moment.
+  simMs: bootNow,
   playing: false,
   speed: 600,
-  live: false,
   scrubbing: false,
   camera: {
     lon: 0,
@@ -111,6 +113,8 @@ let elapsedReal = 0;
 let lastComplete = null;
 let lastRealClockPaint = -1;
 let lastPctText = '';
+let lastRoutePctText = '';
+let lastTicksWindowMs = -Infinity;
 const pointers = new Map();
 let dragState = null;
 const scrub = { active: false, wasPlaying: false };
@@ -149,12 +153,8 @@ function maxCenterLat(zoom) {
 
 // ---------- URL parameters ----------
 
-const tParam = parseClockParam(params.get('t'));
-if (tParam !== null) state.t = tParam;
-
 const speedParam = Number(params.get('speed'));
 if (SPEEDS.includes(speedParam)) state.speed = speedParam;
-if (params.get('play') === '1') state.playing = true;
 if (params.get('follow') === '0') state.camera.follow = false;
 
 const zoomParam = Number(params.get('zoom'));
@@ -162,33 +162,54 @@ if (Number.isFinite(zoomParam)) {
   state.camera.zoom = state.camera.targetZoom = clamp(zoomParam, MIN_ZOOM, MAX_ZOOM);
 }
 
+// ?t=HH:MM opens the most recent occurrence of that UTC time in the last 24 hours.
+const tParam = parseClockParam(params.get('t'));
+if (params.get('live') !== '1' && tParam !== null) {
+  state.live = false;
+  state.simMs = occurrenceAtOrBefore(bootNow, tParam % DAY_SECONDS);
+  state.playing = params.get('play') === '1';
+} else if (params.get('live') !== '1' && params.get('play') === '1') {
+  state.live = false;
+  state.simMs = bootNow - DAY_MS;
+  state.playing = true;
+}
+
 // ---------- Mode / transport sync ----------
 
 function syncMode() {
   el.modeBadge.classList.toggle('is-live', state.live);
-  setText(el.modeText, state.live ? 'Live clock · Christmas Day' : 'Entertainment simulation');
+  setText(el.modeText, state.live ? 'Live · real daylight' : 'Replay · last 24 hours');
   el.modeBadge.title = state.live
-    ? 'Sleigh synced to the real UTC clock. Entertainment only.'
-    : 'An entertainment simulation, not a real flight';
-  el.liveBtn.hidden = !session.liveAvailable || state.live;
+    ? 'Live view: the terminator follows the real UTC clock. Entertainment only.'
+    : 'Replay of the last 24 hours. Press Go live to return to now.';
+  el.liveBtn.hidden = state.live;
 }
 
 function syncSpeed() {
   for (const button of el.speedChips) {
-    const active = Number(button.dataset.speed) === state.speed;
+    const active = !state.live && Number(button.dataset.speed) === state.speed;
     button.classList.toggle('is-active', active);
+    button.disabled = state.live;
+    button.style.opacity = state.live ? '0.42' : '';
+    button.style.cursor = state.live ? 'not-allowed' : '';
     button.setAttribute('aria-pressed', String(active));
+    button.title = state.live
+      ? 'Replay speed — slide the timeline back to use'
+      : SPEED_NOTES[Number(button.dataset.speed)] || '';
   }
-  setText(el.speedNote, SPEED_NOTES[state.speed] || `${state.speed}×`);
+  setText(el.speedNote, state.live ? 'LIVE 1×' : SPEED_NOTES[state.speed] || `${state.speed}×`);
 }
 
 function syncTransport() {
-  const playing = state.playing && !state.scrubbing;
-  const atEnd = state.t >= DAY_SECONDS - 0.01 && !playing;
+  const playing = state.live || (state.playing && !state.scrubbing);
   el.btnPlay.classList.toggle('is-playing', playing);
-  el.btnPlay.classList.toggle('is-hint', !playing && state.t < 1 && !state.live);
-  el.btnPlay.setAttribute('aria-label', playing ? 'Pause' : atEnd ? 'Replay from 00:00' : 'Play');
-  el.btnPlay.title = playing ? 'Pause (Space)' : atEnd ? 'Replay (Space)' : 'Play (Space)';
+  el.btnPlay.classList.remove('is-hint');
+  el.btnPlay.setAttribute('aria-label', state.live ? 'Pause live' : playing ? 'Pause replay' : 'Play replay');
+  el.btnPlay.title = state.live
+    ? 'Pause live (Space)'
+    : playing
+      ? 'Pause replay (Space)'
+      : 'Play replay (Space)';
 
   el.btnFollow.classList.toggle('is-active', state.camera.follow);
   el.btnFollow.setAttribute('aria-pressed', String(state.camera.follow));
@@ -198,11 +219,10 @@ function syncTransport() {
 }
 
 function enterLive() {
-  if (!session.liveAvailable) return false;
   state.live = true;
-  state.speed = 1;
-  state.playing = true;
-  state.t = clamp(session.liveOffset, 0, DAY_SECONDS);
+  state.playing = false;
+  state.scrubbing = false;
+  state.simMs = Date.now();
   syncMode();
   syncSpeed();
   syncTransport();
@@ -211,14 +231,22 @@ function enterLive() {
 
 function exitLive() {
   if (!state.live) return;
+  state.simMs = Date.now();
   state.live = false;
+  state.playing = false;
   syncMode();
+  syncSpeed();
+  syncTransport();
 }
 
-// Live mode is the default if the page is opened during Christmas Day (UTC) with no demo parameters.
-const hasDemoParams = params.has('t') || params.has('play') || params.has('speed') || params.has('live');
-if (session.liveAvailable && (params.get('live') === '1' || !hasDemoParams)) {
-  enterLive();
+function startReplay() {
+  state.live = false;
+  state.playing = true;
+  state.scrubbing = false;
+  state.simMs = Date.now() - DAY_MS;
+  syncMode();
+  syncSpeed();
+  syncTransport();
 }
 
 // ---------- Timeline ticks ----------
@@ -230,18 +258,25 @@ function buildTicks() {
     if (!city.highlight && index !== 0 && !isLast) return;
     const tick = document.createElement('span');
     tick.className = 'tick is-major' + (isLast ? ' is-end' : '');
-    tick.style.left = `${(city.tSec / DAY_SECONDS) * 100}%`;
     tick.dataset.t = String(city.tSec);
     fragment.appendChild(tick);
   });
   el.trackTicks.replaceChildren(fragment);
 }
 
-function updateTicks(t) {
+function updateTicks(simMs, nowMs) {
   const ticks = el.trackTicks.children;
+  const refreshWindow = Math.abs(nowMs - lastTicksWindowMs) > 1000;
+  if (refreshWindow) lastTicksWindowMs = nowMs;
   for (let i = 0; i < ticks.length; i += 1) {
-    const tickT = Number(ticks[i].dataset.t);
-    ticks[i].classList.toggle('is-passed', tickT <= t + 1e-6);
+    const tick = ticks[i];
+    if (refreshWindow || tick.__occ === undefined) {
+      const occ = occurrenceAtOrBefore(nowMs, Number(tick.dataset.t) % DAY_SECONDS);
+      tick.__occ = occ;
+      const frac = clamp((occ - (nowMs - DAY_MS)) / DAY_MS, 0, 1);
+      tick.style.left = `${(frac * 100).toFixed(4)}%`;
+    }
+    tick.classList.toggle('is-passed', tick.__occ <= simMs + 1e-6);
   }
 }
 
@@ -416,30 +451,18 @@ el.btnFollow.addEventListener('click', () => setFollow(!state.camera.follow));
 function togglePlay() {
   if (state.live) {
     exitLive();
-    state.playing = false;
-    syncTransport();
     return;
   }
-  if (state.playing) {
-    state.playing = false;
-  } else {
-    if (state.t >= DAY_SECONDS - 0.01) state.t = 0;
-    state.playing = true;
-  }
+  state.playing = !state.playing;
   syncTransport();
 }
 
 el.btnPlay.addEventListener('click', togglePlay);
-
-el.btnRestart.addEventListener('click', () => {
-  if (state.live) exitLive();
-  state.t = 0;
-  syncTransport();
-});
+el.btnRestart.addEventListener('click', startReplay);
 
 for (const button of el.speedChips) {
   button.addEventListener('click', () => {
-    if (state.live) exitLive();
+    if (state.live) return;
     state.speed = Number(button.dataset.speed);
     if (!SPEEDS.includes(state.speed)) state.speed = 600;
     syncSpeed();
@@ -451,22 +474,25 @@ el.liveBtn.addEventListener('click', () => enterLive());
 
 // ---------- Timeline scrub + hover tooltip ----------
 
-function timeFromClientX(clientX) {
+function timeMsFromClientX(clientX, nowMs = Date.now()) {
   const rect = el.trackWrap.getBoundingClientRect();
   const frac = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
-  return frac * DAY_SECONDS;
+  return nowMs - DAY_MS + frac * DAY_MS;
 }
 
 function updateTrackTip(clientX) {
   const rect = el.trackWrap.getBoundingClientRect();
   const localX = clamp(clientX - rect.left, 0, rect.width);
   const frac = localX / Math.max(1, rect.width);
-  const t = frac * DAY_SECONDS;
+  const nowMs = Date.now();
+  const hoverMs = nowMs - DAY_MS + frac * DAY_MS;
 
   let nearest = null;
   let best = Infinity;
   for (const city of route.cities) {
-    const px = (city.tSec / DAY_SECONDS) * rect.width;
+    if (!city.highlight) continue;
+    const occ = occurrenceAtOrBefore(nowMs, city.tSec % DAY_SECONDS);
+    const px = ((occ - (nowMs - DAY_MS)) / DAY_MS) * rect.width;
     const dist = Math.abs(px - localX);
     if (dist < 11 && dist < best) {
       best = dist;
@@ -474,9 +500,10 @@ function updateTrackTip(clientX) {
     }
   }
 
+  const dateStr = fmtUtcDate.format(new Date(hoverMs)).toUpperCase();
   el.trackTip.innerHTML = nearest
-    ? `<b>${formatClock(nearest.tSec)} UTC</b> · ${nearest.name}`
-    : `<b>${formatClock(t)} UTC</b>`;
+    ? `<b>${formatClock(nearest.tSec % DAY_SECONDS)} UTC</b> · ${dateStr} · ${nearest.name}`
+    : `<b>${formatClock(utcSecondsOfDay(hoverMs))} UTC</b> · ${dateStr}`;
   el.trackTip.style.left = `${clamp(frac * 100, 5, 95)}%`;
   el.trackTip.hidden = false;
 }
@@ -485,22 +512,23 @@ el.trackWrap.addEventListener('pointerdown', (event) => {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   event.preventDefault();
   scrub.active = true;
-  scrub.wasPlaying = state.playing && !state.live;
-  if (state.live) exitLive();
+  scrub.wasPlaying = !state.live && state.playing;
+  if (state.live) {
+    state.live = false;
+    state.playing = false;
+    syncMode();
+    syncSpeed();
+  }
   state.playing = false;
   state.scrubbing = true;
-  state.t = timeFromClientX(event.clientX);
-  if (state.t >= DAY_SECONDS - 1e-9) state.t = DAY_SECONDS;
+  state.simMs = timeMsFromClientX(event.clientX);
   syncTransport();
   updateTrackTip(event.clientX);
   el.trackWrap.setPointerCapture(event.pointerId);
 });
 
 el.trackWrap.addEventListener('pointermove', (event) => {
-  if (scrub.active) {
-    state.t = timeFromClientX(event.clientX);
-    if (state.t >= DAY_SECONDS - 1e-9) state.t = DAY_SECONDS;
-  }
+  if (scrub.active) state.simMs = timeMsFromClientX(event.clientX);
   updateTrackTip(event.clientX);
 });
 
@@ -508,8 +536,14 @@ function endScrub(event, resume) {
   if (!scrub.active) return;
   scrub.active = false;
   state.scrubbing = false;
-  if (resume && scrub.wasPlaying && state.t < DAY_SECONDS) state.playing = true;
-  syncTransport();
+  const nowMs = Date.now();
+  const frac = (state.simMs - (nowMs - DAY_MS)) / DAY_MS;
+  if (resume && frac >= 0.9995) {
+    enterLive();
+  } else {
+    if (resume && scrub.wasPlaying && state.simMs < nowMs) state.playing = true;
+    syncTransport();
+  }
   try {
     el.trackWrap.releasePointerCapture(event.pointerId);
   } catch {
@@ -549,17 +583,33 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     togglePlay();
   } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-    if (state.live) exitLive();
+    if (state.live) {
+      state.simMs = Date.now();
+      state.live = false;
+      state.playing = false;
+      syncMode();
+      syncSpeed();
+    }
     const step = event.shiftKey ? 1800 : 300;
-    state.t = clamp(state.t + (event.key === 'ArrowRight' ? step : -step), 0, DAY_SECONDS);
-    if (state.t >= DAY_SECONDS) state.playing = false;
-    syncTransport();
+    const nowMs = Date.now();
+    state.simMs = clamp(
+      state.simMs + (event.key === 'ArrowRight' ? step : -step) * 1000,
+      nowMs - DAY_MS,
+      nowMs
+    );
+    if (state.simMs >= nowMs - 500) enterLive();
+    else syncTransport();
     event.preventDefault();
   } else if (event.key === 'Home') {
-    if (state.live) exitLive();
-    state.t = 0;
+    state.live = false;
+    state.playing = false;
+    state.simMs = Date.now() - DAY_MS;
+    syncMode();
+    syncSpeed();
     syncTransport();
     event.preventDefault();
+  } else if (event.key === 'l' || event.key === 'L') {
+    enterLive();
   } else if (event.key === 'f' || event.key === 'F') {
     toggleFullscreen();
   }
@@ -598,23 +648,31 @@ function updateRealClocks() {
 
 // ---------- HUD ----------
 
-function updateHud(santa) {
-  const t = state.t;
-  const clock = formatClock(t);
+function updateHud(santa, simMs, nowMs, routeSec) {
+  const clock = formatClock(routeSec);
   setText(el.simClock, clock);
+  setText(el.simDate, fmtUtcDate.format(new Date(simMs)).toUpperCase());
 
-  const pct = clamp(t / DAY_SECONDS, 0, 1) * 100;
-  const pctText = `${pct.toFixed(3)}%`;
+  const frac = clamp((simMs - (nowMs - DAY_MS)) / DAY_MS, 0, 1);
+  const pctText = `${(frac * 100).toFixed(3)}%`;
   if (pctText !== lastPctText) {
     lastPctText = pctText;
     el.trackFill.style.width = pctText;
     el.trackThumb.style.left = pctText;
-    el.routeFill.style.width = pctText;
-    el.trackWrap.setAttribute('aria-valuenow', String(Math.round(t / 60)));
-    el.trackWrap.setAttribute('aria-valuetext', `${clock} UTC, ${state.live ? 'live' : 'simulation'}`);
+    el.trackWrap.setAttribute('aria-valuenow', String(Math.round((1 - frac) * 1440)));
+    el.trackWrap.setAttribute(
+      'aria-valuetext',
+      state.live ? 'Live now' : `${clock} UTC, ${((1 - frac) * 24).toFixed(1)} hours ago`
+    );
   }
 
-  updateTicks(t);
+  const routePctText = `${(clamp(routeSec / DAY_SECONDS, 0, 1) * 100).toFixed(3)}%`;
+  if (routePctText !== lastRoutePctText) {
+    lastRoutePctText = routePctText;
+    el.routeFill.style.width = routePctText;
+  }
+
+  updateTicks(simMs, nowMs);
 
   const current = route.cities[santa.lastCityIndex];
   setText(el.latestMicro, `Latest delivery · ${current.region}`);
@@ -626,7 +684,7 @@ function updateHud(santa) {
     setText(el.nextStop, `${next.name}, ${next.region}`);
     el.nextDot.hidden = false;
     el.nextEta.hidden = false;
-    setText(el.nextEta, `in ${formatDuration(next.tSec - t)}`);
+    setText(el.nextEta, `in ${formatDuration(next.tSec - routeSec)}`);
   } else {
     setText(el.nextK, 'Route');
     setText(el.nextStop, `All ${route.cities.length} stops complete`);
@@ -634,7 +692,7 @@ function updateHud(santa) {
     el.nextEta.hidden = true;
   }
 
-  const complete = t >= DAY_SECONDS - 0.01;
+  const complete = routeSec >= DAY_SECONDS - 0.01;
   if (complete !== lastComplete) {
     lastComplete = complete;
     el.statusCard.classList.toggle('is-complete', complete);
@@ -643,7 +701,7 @@ function updateHud(santa) {
     updateAvoidBoxes();
   }
 
-  const gifts = Math.floor(TOTAL_GIFTS * clamp(t / DAY_SECONDS, 0, 1));
+  const gifts = Math.floor(TOTAL_GIFTS * clamp(routeSec / DAY_SECONDS, 0, 1));
   setText(el.statGifts, gifts.toLocaleString('en-US'));
   setText(el.statStops, `${santa.passedCount} / ${route.cities.length}`);
 }
@@ -748,28 +806,18 @@ function frame(timestamp) {
   frame.last = timestamp;
   elapsedReal += dt;
 
-  // Advance simulation time (live clock or playback).
+  // Live follows the real clock; replay advances toward now at the chosen speed.
+  const nowMs = Date.now();
   if (state.live) {
-    const liveSec = (Date.now() - session.startMs) / 1000;
-    if (liveSec >= DAY_SECONDS) {
-      state.t = DAY_SECONDS;
-      state.live = false;
-      state.playing = false;
-      syncMode();
-      syncTransport();
-    } else {
-      state.t = Math.max(0, liveSec);
-    }
+    state.simMs = nowMs;
   } else if (state.playing && !state.scrubbing) {
-    state.t += dt * state.speed;
-    if (state.t >= DAY_SECONDS) {
-      state.t = DAY_SECONDS;
-      state.playing = false;
-      syncTransport();
-    }
+    state.simMs += dt * state.speed * 1000;
+    if (state.simMs >= nowMs) enterLive();
   }
 
-  const santa = positionAt(route, state.t);
+  const simMs = state.live ? Date.now() : state.simMs;
+  const routeSec = utcSecondsOfDay(simMs);
+  const santa = positionAt(route, routeSec);
   updateCamera(dt, santa);
 
   const camNow = {
@@ -777,15 +825,15 @@ function frame(timestamp) {
     lat: state.camera.lat,
     zoom: state.camera.zoom,
   };
-  const sun = solarPosition(session.startMs + state.t * 1000);
+  const sun = solarPosition(simMs);
 
   earth.render({ camera: camNow, sun, timeSec: elapsedReal });
 
   const proj = createProjection(stageW, stageH, camNow);
-  const windowSec = labelWindowSeconds(state.speed);
-  const heading = headingAt(route, state.t);
+  const windowSec = labelWindowSeconds(state.live ? 1 : state.speed);
+  const heading = headingAt(route, routeSec);
   const labelState = labels.update({
-    t: state.t,
+    t: routeSec,
     windowSec,
     project: (lat, lon) => proj.project(lat, lon),
     screen: (lonU, lat) => proj.screen(lonU, lat),
@@ -794,7 +842,7 @@ function frame(timestamp) {
   });
 
   overlay.draw({
-    t: state.t,
+    t: routeSec,
     route,
     camera: camNow,
     windowSec,
@@ -804,7 +852,7 @@ function frame(timestamp) {
   });
   overlay.drawSantaGlow(labelState.santaPoint, elapsedReal, stageW / 1920);
 
-  updateHud(santa);
+  updateHud(santa, simMs, nowMs, routeSec);
   if (timestamp - lastRealClockPaint > 200) {
     lastRealClockPaint = timestamp;
     updateRealClocks();
@@ -816,8 +864,7 @@ function frame(timestamp) {
 // ---------- Boot ----------
 
 async function boot() {
-  if (el.simDate) setText(el.simDate, '25 DEC');
-  setText(el.brandSub, `Christmas Day · 25 December ${session.year}`);
+  setText(el.brandSub, 'Live flight · 24-hour loop');
   buildTicks();
   updateRealClocks();
   syncSpeed();
@@ -830,7 +877,7 @@ async function boot() {
 
   earth = new EarthRenderer(el.earth, images);
   overlay = new OverlayRenderer(el.fx, borders);
-  labels = new LabelLayer(el.labelLayer, route, session.startMs);
+  labels = new LabelLayer(el.labelLayer, route, Date.now());
 
   try {
     await Promise.race([
@@ -842,7 +889,7 @@ async function boot() {
   }
 
   // Seed the camera on Santa so the first painted frame is already composed.
-  const santa0 = positionAt(route, state.t);
+  const santa0 = positionAt(route, utcSecondsOfDay(state.live ? Date.now() : state.simMs));
   const cam = state.camera;
   cam.zoom = cam.targetZoom;
   cam.lon = santa0.lonU;
@@ -857,9 +904,9 @@ async function boot() {
   window.__santaDebug = {
     state,
     route,
-    session,
     enterLive,
     exitLive,
+    startReplay,
     resize,
   };
 
