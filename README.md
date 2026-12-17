@@ -27,7 +27,7 @@ A modern, realistic **16:9 Santa tracker** made for a TV, projector, or big moni
 
 - **16:9 stage** that scales to any screen and letterboxes cleanly on other shapes. Fullscreen button included.
 - **Realistic Earth** — NASA Blue Marble satellite imagery, current clouds, ocean sun glint, and soft country borders. Base imagery is prepared locally at build time; there is no map API key.
-- **Current satellite clouds and 24-hour cloud look-back** — the cloud layer comes from the latest hourly NOAA/NESDIS GMGSI global longwave-infrared mosaic (via NOAA nowCOAST), not a fixed texture. Each frame is converted to a cloud mask, so the weather matches satellite imagery. The app checks NOAA every 5 minutes and records each new frame in the browser for the last 24 hours. NOAA's global mosaic itself updates hourly, so cloud cover changes hourly, not every 5 minutes. Rolling the slider back shows the latest recorded cloud frame at or before the viewed time, and the legend shows the actual satellite frame UTC time. If no frame was recorded for that time, clouds hide and the legend shows **no frame**. A cloud button in the map tools turns cloud cover on or off and remembers the choice. GMGSI coverage is roughly 60°N–60°S with typical latency of 2–3 hours. If NOAA is unreachable and no frame has been recorded, the built-in fallback cloud layer is shown.
+- **Current satellite clouds, live view only** — the cloud layer comes from the latest hourly NOAA/NESDIS GMGSI global longwave-infrared mosaic (via NOAA nowCOAST), not a fixed texture. Each frame is converted to a cloud mask, so the weather matches satellite imagery. The app checks NOAA every 5 minutes and loads a newer frame as real time moves forward. NOAA's global mosaic itself updates hourly, so cloud cover changes hourly, not every 5 minutes. Cloud cover is shown only while live; looking back with the slider or previewing another time hides it. The legend shows the actual satellite frame UTC time while live. A cloud button in the map tools turns current cloud cover on or off in live view and remembers the choice. GMGSI coverage is roughly 60°N–60°S with typical latency of 2–3 hours. If NOAA is unreachable in live view, the built-in fallback cloud layer is shown.
 - **Day/night terminator** — calculated from the sun's position for the viewed UTC timestamp, with a warm twilight band and a twilight-to-night blend.
 - **SUN marker** — a small golden sun icon and label at the subsolar point (high noon).
 - **City lights** — a night-lights layer derived from NASA night imagery. Dense areas (Europe, US East, India, East Asia) glow the brightest, and the lights twinkle gently. Lights stay bright on the night side and appear only as a faint warm hint in daylight.
@@ -49,7 +49,7 @@ Open <http://127.0.0.1:5173>.
 
 On every `npm run dev` and `npm run build`, a small prep step (`scripts/prepare-assets.mjs`) downloads the public-domain source material and prepares the images, borders, and fonts into `public/assets/` and `src/assets/fonts/`. Those generated files are not committed. Downloads are cached in `.asset-cache/`, so later runs take only a few seconds. You can also run it by hand with `npm run assets`.
 
-The live cloud layer is fetched in the browser from NOAA nowCOAST at runtime, so the page needs internet access for current clouds. Without it, the built-in fallback clouds are shown. Cloud recordings are kept in the browser's IndexedDB on the device.
+The live cloud layer is fetched in the browser from NOAA nowCOAST at runtime, so the page needs internet access for current clouds. Without it, the built-in fallback clouds are shown. Cloud cover is displayed only in live view, and the app does not record or keep a cloud history.
 
 For a production build:
 
@@ -73,7 +73,7 @@ The production site is plain static files in `dist/` and can be hosted anywhere.
 | Zoom | Mouse wheel, pinch, double-click, or the `+` / `−` buttons |
 | Home view (your time zone) | Globe button |
 | Follow Santa | Follow button (crosshair); available when Santa is flying on Christmas night |
-| Show or hide cloud cover | Cloud button in the map tools; the choice is saved on this device |
+| Show or hide cloud cover | Cloud button in the map tools (live view only); the choice is saved on this device |
 | Fullscreen | Button in the top-right corner, or `F` |
 
 With Follow Santa on during Christmas night, the camera keeps the sleigh near the center and follows him west around the world, including across the International Date Line. Zoom in to make the camera center more tightly on his latitude. Press the globe button to return to the home view centered on your time zone.
@@ -100,13 +100,13 @@ Examples:
 - `/?date=2026-12-25&t=01:14&zoom=2` — preview Nuuk, Greenland
 - `/?t=05:55&zoom=1.6` — look back to Miami and Havana if that time is within the last 24 hours; on other dates Santa is resting
 
-## Cloud recordings and look-back
+## Live satellite clouds
 
-- **Hourly source, 5-minute checks.** NOAA/NESDIS GMGSI is a global mosaic that updates once per hour. Free 5-minute satellite imagery is regional (for example, GOES over the Americas), not a global all-day archive. The page therefore checks NOAA nowCOAST every 5 minutes and saves any new frame it finds; the cloud image itself changes hourly.
-- **Rolling 24-hour archive.** Saved frames are stored in this browser's IndexedDB and kept for about 25 hours (the 24-hour slider plus a margin). On a fresh load, the app also fetches the recent hourly frames NOAA nowCOAST currently publishes (typically the last 5 hours). Older times fill in while the page stays open. Clearing site data removes the recordings.
-- **Look-back matching.** For a past time, the cloud layer uses the newest recorded frame at or before that time; the legend shows the actual frame UTC time. If you roll back before the earliest recorded frame, clouds hide and the legend says **no frame**.
-- **Cloud button.** The cloud button in the map tools shows or hides the layer immediately. The setting is remembered in `localStorage`. Recording continues while clouds are hidden, so turning them back on shows the matching frame.
-- **Preview mode.** When previewing a date far from the real clock (for example `?date=2026-12-25`), the page uses the latest recorded frame with its real timestamp.
+- **Hourly source, 5-minute checks.** NOAA/NESDIS GMGSI is a global mosaic that updates once per hour. The page checks NOAA nowCOAST every 5 minutes while open and loads a newer frame as time moves forward; the cloud image itself changes hourly.
+- **Live view only.** Cloud cover is hidden whenever you look back with the slider or preview another time (for example `?date=2026-12-25`). Use **Go live** to show current clouds again.
+- **Cloud button.** The cloud button in the map tools shows or hides current cloud cover while live. The choice is remembered in `localStorage`. The button is disabled while looking back or previewing.
+- **Fallback.** If NOAA is unreachable in live view, the built-in cloud layer is shown until a current satellite frame loads.
+- **No recording.** The app does not record or store cloud history. Older cloud frames saved by earlier versions are deleted when the page starts.
 
 ## How the live clock, time zone, and look-back slider work
 
@@ -135,7 +135,7 @@ Sources: [CIA World Factbook 2000](https://worldfactbookarchive.org/archive/v457
 - **Time zone centering:** [`src/lib/timezone.js`](src/lib/timezone.js) reads the browser time zone and converts its offset to the home longitude.
 - **Colors and HUD:** edit CSS variables at the top of [`src/styles.css`](src/styles.css).
 - **Earth look:** the shader in [`src/map/earth.js`](src/map/earth.js) controls daylight, city-light strength, clouds, twilight, and glint; [`src/lib/astro.js`](src/lib/astro.js) calculates the sun position.
-- **Satellite clouds:** [`src/lib/satellite-clouds.js`](src/lib/satellite-clouds.js) fetches NOAA GMGSI mosaics and converts them to cloud masks. Change the brightness thresholds there, the 5-minute check interval in [`src/lib/cloud-layer.js`](src/lib/cloud-layer.js), or the archive storage in [`src/lib/cloud-archive.js`](src/lib/cloud-archive.js). The built-in fallback clouds are generated by [`scripts/prepare-assets.mjs`](scripts/prepare-assets.mjs).
+- **Satellite clouds:** [`src/lib/satellite-clouds.js`](src/lib/satellite-clouds.js) fetches the latest NOAA GMGSI mosaic and converts it to a cloud mask. Change the brightness thresholds there, or the 5-minute check interval in [`src/lib/cloud-layer.js`](src/lib/cloud-layer.js). The built-in fallback clouds are generated by [`scripts/prepare-assets.mjs`](scripts/prepare-assets.mjs).
 - **Trail, sparkles, and SUN marker:** [`src/map/overlay.js`](src/map/overlay.js).
 - **Callout placement:** [`src/ui/labels.js`](src/ui/labels.js).
 - **Source imagery:** edit [`scripts/prepare-assets.mjs`](scripts/prepare-assets.mjs). Keep the day, lights, fallback clouds, and water images at a 2:1 power-of-two size for WebGL mipmaps. You can also replace the generated files in `public/assets/` after running `npm run assets`.
@@ -153,8 +153,7 @@ src/lib/route.js              great-circle segments, schedule, rolling-window he
 src/lib/timezone.js           browser time zone and home longitude
 src/lib/astro.js              solar position for the terminator and SUN marker
 src/lib/satellite-clouds.js   NOAA GMGSI satellite cloud fetch and cloud-mask conversion
-src/lib/cloud-layer.js        cloud look-back selection, 5-minute checks, archive sync, toggle
-src/lib/cloud-archive.js      IndexedDB storage for recorded cloud-mask frames
+src/lib/cloud-layer.js        live cloud refresh, live-only visibility, cloud toggle
 src/lib/geo.js                spherical math and map projection
 src/map/earth.js              WebGL Earth shader
 src/map/overlay.js            borders, trail, sparkles, SUN marker, ring pulses, Santa glow
@@ -178,7 +177,7 @@ This repository includes a GitHub Pages workflow at `.github/workflows/deploy.ym
 ## Image credits and licenses
 
 - **Earth day, night, fallback cloud, and water imagery:** downloaded at build time from the public examples in [three-globe](https://github.com/vasturiano/three-globe) (`example/img` and `example/clouds`), which use NASA imagery. NASA imagery is generally not copyrighted. The city-lights layer (`earth-lights.jpg`) and fallback cloud density layer (`earth-clouds.jpg`) are derived during asset preparation.
-- **Live satellite clouds:** NOAA/NESDIS Global Mosaic of Geostationary Satellite Imagery (GMGSI) longwave-infrared mosaic, served by [NOAA nowCOAST](https://nowcoast.noaa.gov/), public domain. The app requests hourly frames directly from the NOAA WMS at runtime and records them locally for look-back clouds.
+- **Live satellite clouds:** NOAA/NESDIS Global Mosaic of Geostationary Satellite Imagery (GMGSI) longwave-infrared mosaic, served by [NOAA nowCOAST](https://nowcoast.noaa.gov/), public domain. The app requests the current hourly frame directly from the NOAA WMS at runtime and shows it only in live view.
 - **Country borders:** [Natural Earth](https://www.naturalearthdata.com/) 1:50m admin-0 countries, public domain, simplified for web display.
 - **Fonts:** [Sora](https://fonts.google.com/specimen/Sora) and [DM Mono](https://fonts.google.com/specimen/DM+Mono), both under the SIL Open Font License 1.1. The prep step downloads the license texts into `src/assets/fonts/`.
 - **Code:** MIT, see [`LICENSE`](LICENSE).
