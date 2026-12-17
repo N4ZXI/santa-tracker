@@ -28,6 +28,21 @@ export function occurrenceAtOrBefore(ms, tSec) {
   return occ;
 }
 
+/** True during the 24-hour UTC Christmas route (25 December, 00:00–24:00 UTC). */
+export function isChristmasNight(ms) {
+  const date = new Date(ms);
+  return date.getUTCMonth() === 11 && date.getUTCDate() === 25;
+}
+
+/** UTC timestamp of the next 25 December 00:00 at or after ms. */
+export function nextChristmasStart(ms) {
+  const date = new Date(ms);
+  const year = date.getUTCFullYear();
+  let start = Date.UTC(year, 11, 25);
+  if (ms >= start + DAY_MS) start = Date.UTC(year + 1, 11, 25);
+  return start;
+}
+
 /** Point at fraction f (0..1) of a precomputed great-circle segment. */
 export function pointAlongSegment(segment, f) {
   if (f <= 0) return { lat: segment.a.lat, lonU: segment.lon0 };

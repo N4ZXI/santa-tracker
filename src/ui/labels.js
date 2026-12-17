@@ -103,6 +103,21 @@ export class LabelLayer {
   update({ t, windowSec, project, screen, santa, heading }) {
     const { w, h, rem, route } = this;
 
+    if (!santa) {
+      for (const city of route.cities) {
+        const el = this.els[city.id];
+        if (!el) continue;
+        if (this.wasShown[city.id]) {
+          el.classList.remove('show');
+          this.wasShown[city.id] = false;
+        }
+      }
+      if (this.santaEl) this.santaEl.classList.add('is-hidden');
+      this.placed = [];
+      return { active: [], placed: [], santaPoint: null };
+    }
+    if (this.santaEl) this.santaEl.classList.remove('is-hidden');
+
     // 1. Which highlighted cities are in their callout window?
     const active = [];
     for (const city of route.cities) {
@@ -117,14 +132,14 @@ export class LabelLayer {
     if (santaPoint.x > -sr && santaPoint.x < w + sr && santaPoint.y > -sr && santaPoint.y < h + sr) {
       occupied.push({
         x1: santaPoint.x - sr,
-        y1: santaPoint.y - sr,
         x2: santaPoint.x + sr,
+        y1: santaPoint.y - sr,
         y2: santaPoint.y + sr,
       });
     }
 
     const topSafe = 6.3 * rem;
-    const bottomSafe = 9.35 * rem;
+    const bottomSafe = 8.0 * rem;
     const edgePad = 0.9 * rem;
     const gap = 0.72 * rem;
     const clearance = 0.36 * rem;
