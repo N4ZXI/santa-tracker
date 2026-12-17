@@ -6,6 +6,7 @@ import {
   DAY_SECONDS,
   DAY_MS,
   TOTAL_GIFTS,
+  TOTAL_HOUSES,
   buildRoute,
   formatDuration,
   headingAt,
@@ -52,7 +53,7 @@ const el = {
   nextDot: $('next-dot'),
   nextEta: $('next-eta'),
   statGifts: $('stat-gifts'),
-  statStops: $('stat-stops'),
+  statHouses: $('stat-houses'),
   routeFill: $('route-fill'),
   mapTools: $('map-tools'),
   btnZoomIn: $('btn-zoom-in'),
@@ -681,7 +682,7 @@ function updateHud(santa, simMs, anchorMs, routeSec, santaActive) {
     el.nextDot.hidden = true;
     el.nextEta.hidden = true;
     setText(el.statGifts, '0');
-    setText(el.statStops, `0 / ${route.cities.length}`);
+    setText(el.statHouses, '0');
     return;
   }
 
@@ -703,9 +704,11 @@ function updateHud(santa, simMs, anchorMs, routeSec, santaActive) {
     el.nextEta.hidden = true;
   }
 
-  const gifts = Math.floor(TOTAL_GIFTS * clamp(routeSec / DAY_SECONDS, 0, 1));
+  const progress = clamp(routeSec / DAY_SECONDS, 0, 1);
+  const gifts = Math.floor(TOTAL_GIFTS * progress);
+  const houses = Math.floor(TOTAL_HOUSES * progress);
   setText(el.statGifts, gifts.toLocaleString('en-US'));
-  setText(el.statStops, `${santa.passedCount} / ${route.cities.length}`);
+  setText(el.statHouses, houses.toLocaleString('en-US'));
 }
 
 // ---------- Layout ----------
