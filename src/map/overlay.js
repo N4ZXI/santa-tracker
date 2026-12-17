@@ -426,7 +426,7 @@ export class OverlayRenderer {
       const seed = i * 11.7 + 3.1;
       const period = 1.9 + hash(seed) * 2.0;
       const phase = ((realTime + hash(seed + 1) * period) / period) % 1;
-      const angle = hash(TAG) * TAU;
+      const angle = hash(seed + 2) * TAU;
       const drift = (7 + phase * 38) * u;
       const ex = x + Math.cos(angle) * drift + Math.sin(realTime * 1.3 + i) * 3 * u;
       const ey = y + Math.sin(angle) * drift * 0.72 - phase * 12 * u;
