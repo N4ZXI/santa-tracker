@@ -13,20 +13,16 @@ import {
   formatClock,
   utcSecondsOfDay,
   occurrenceAtOrBefore,
+  isChristmasNight,
 } from './lib/route.js';
 import { solarPosition } from './lib/astro.js';
 import { clamp, createProjection, smoothstep } from './lib/geo.js';
+import { getUserTimeZone, timeZoneCenterLon } from './lib/timezone.js';
 
-const FIT_ZOOM = 1.125; // All latitudes fit a 16:9 stage at this zoom.
+const FIT_ZOOM = 1.0; // Whole world fits a 16:9 stage at this zoom.
 const MIN_ZOOM = 1.0;
 const MAX_ZOOM = 7.0;
-const SPEEDS = [1, 60, 600, 1800];
-const SPEED_NOTES = {
-  1: 'REAL TIME',
-  60: '1 MIN / SEC',
-  600: '10 MIN / SEC',
-  1800: '30 MIN / SEC',
-};
+const LABEL_WINDOW_SECONDS = 20 * 60;
 
 const BASE = (import.meta.env.BASE_URL || './').replace(/\/?$/, '/');
 const asset = (name) => `${BASE}assets/${name}`;
@@ -66,17 +62,14 @@ const el = {
   legend: $('legend'),
   finale: $('finale'),
   dock: $('dock'),
-  btnPlay: $('btn-play'),
-  btnRestart: $('btn-restart'),
   simClock: $('sim-clock'),
   simDate: $('sim-date'),
+  timelineNote: $('timeline-note'),
   trackWrap: $('track-wrap'),
   trackFill: $('track-fill'),
   trackThumb: $('track-thumb'),
   trackTicks: $('track-ticks'),
   trackTip: $('track-tip'),
-  speedNote: $('speed-note'),
-  speedChips: [...document.querySelectorAll('.speed-chip')],
   loader: $('loader'),
   loaderFill: $('loader-fill'),
   loaderMsg: $('loader-msg'),
@@ -85,21 +78,23 @@ const el = {
 const route = buildRoute();
 const params = new URLSearchParams(window.location.search);
 const bootNow = Date.now();
+const userTimeZone = getUserTimeZone();
+const homeLon = timeZoneCenterLon(userTimeZone, new Date(bootNow));
 
 const state = {
-  live: true, // Live follows the real UTC clock; replay freezes or plays a past moment.
+  live: true, // Live follows the real UTC clock; looking back holds a past moment.
   simMs: bootNow,
-  playing: false,
-  speed: 600,
+  previewEndMs: null, // Fixed "now" anchor when previewing a date with ?date=YYYY-MM-DD.
+  santaActive: false,
   scrubbing: false,
   camera: {
-    lon: 0,
+    lon: homeLon,
     lat: 0,
     zoom: FIT_ZOOM,
     targetZoom: FIT_ZOOM,
-    targetLon: 0,
+    targetLon: homeLon,
     targetLat: 0,
-    follow: true,
+    follow: false,
   },
 };
 
@@ -110,14 +105,14 @@ let earth = null;
 let overlay = null;
 let labels = null;
 let elapsedReal = 0;
-let lastComplete = null;
+let lastStatusKey = '';
 let lastRealClockPaint = -1;
 let lastPctText = '';
 let lastRoutePctText = '';
 let lastTicksWindowMs = -Infinity;
 const pointers = new Map();
 let dragState = null;
-const scrub = { active: false, wasPlaying: false };
+const scrub = { active: false };
 
 // ---------- Small helpers ----------
 
@@ -139,10 +134,27 @@ function parseClockParam(value) {
   return clamp(seconds, 0, DAY_SECONDS);
 }
 
-function labelWindowSeconds(speed) {
-  // A callout lives ~3.6 real seconds. At high speed it is capped so busy clusters stay legible.
-  const simMinutesPerRealSecond = Math.max(60, speed) / 60;
-  return clamp(3.6 * simMinutesPerRealSecond, 20, 64) * 60;
+function parseDateParam(value) {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const ms = Date.UTC(year, month - 1, day);
+  const date = new Date(ms);
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return ms;
+}
+
+function currentAnchorMs(nowMs = Date.now()) {
+  return state.previewEndMs !== null ? state.previewEndMs : nowMs;
 }
 
 function maxCenterLat(zoom) {
@@ -153,78 +165,69 @@ function maxCenterLat(zoom) {
 
 // ---------- URL parameters ----------
 
-const speedParam = Number(params.get('speed'));
-if (SPEEDS.includes(speedParam)) state.speed = speedParam;
-if (params.get('follow') === '0') state.camera.follow = false;
+if (params.get('follow') === '1') state.camera.follow = true;
 
-const zoomParam = Number(params.get('zoom'));
-if (Number.isFinite(zoomParam)) {
-  state.camera.zoom = state.camera.targetZoom = clamp(zoomParam, MIN_ZOOM, MAX_ZOOM);
+const zoomRaw = params.get('zoom');
+if (zoomRaw !== null && zoomRaw.trim() !== '') {
+  const zoomParam = Number(zoomRaw);
+  if (Number.isFinite(zoomParam)) {
+    state.camera.zoom = state.camera.targetZoom = clamp(zoomParam, MIN_ZOOM, MAX_ZOOM);
+  }
 }
 
 // ?t=HH:MM opens the most recent occurrence of that UTC time in the last 24 hours.
+// ?date=YYYY-MM-DD previews that UTC date; add ?t=HH:MM to pick a time on that date.
 const tParam = parseClockParam(params.get('t'));
-if (params.get('live') !== '1' && tParam !== null) {
+const dateParam = parseDateParam(params.get('date'));
+if (params.get('live') !== '1' && dateParam !== null) {
+  const previewMs = dateParam + (tParam !== null ? tParam : utcSecondsOfDay(bootNow)) * 1000;
+  state.live = false;
+  state.previewEndMs = previewMs;
+  state.simMs = previewMs;
+} else if (params.get('live') !== '1' && tParam !== null) {
   state.live = false;
   state.simMs = occurrenceAtOrBefore(bootNow, tParam % DAY_SECONDS);
-  state.playing = params.get('play') === '1';
-} else if (params.get('live') !== '1' && params.get('play') === '1') {
-  state.live = false;
-  state.simMs = bootNow - DAY_MS;
-  state.playing = true;
 }
 
 // ---------- Mode / transport sync ----------
 
 function syncMode() {
+  const preview = state.previewEndMs !== null;
   el.modeBadge.classList.toggle('is-live', state.live);
-  setText(el.modeText, state.live ? 'Live · real daylight' : 'Replay · last 24 hours');
-  el.modeBadge.title = state.live
-    ? 'Live view: the terminator follows the real UTC clock. Entertainment only.'
-    : 'Replay of the last 24 hours. Press Go live to return to now.';
+  setText(
+    el.modeText,
+    preview
+      ? 'Preview · Christmas night'
+      : state.live
+        ? 'Live · real daylight'
+        : 'Looking back · last 24 hours'
+  );
+  el.modeBadge.title = preview
+    ? 'Preview of Christmas night. Press Go live to return to now.'
+    : state.live
+      ? 'Live view: the terminator follows the real UTC clock. Entertainment only.'
+      : 'Looking back at the last 24 hours. Press Go live to return to now.';
   el.liveBtn.hidden = state.live;
 }
 
-function syncSpeed() {
-  for (const button of el.speedChips) {
-    const active = !state.live && Number(button.dataset.speed) === state.speed;
-    button.classList.toggle('is-active', active);
-    button.disabled = state.live;
-    button.style.opacity = state.live ? '0.42' : '';
-    button.style.cursor = state.live ? 'not-allowed' : '';
-    button.setAttribute('aria-pressed', String(active));
-    button.title = state.live
-      ? 'Replay speed — slide the timeline back to use'
-      : SPEED_NOTES[Number(button.dataset.speed)] || '';
-  }
-  setText(el.speedNote, state.live ? 'LIVE 1×' : SPEED_NOTES[state.speed] || `${state.speed}×`);
-}
-
 function syncTransport() {
-  const playing = state.live || (state.playing && !state.scrubbing);
-  el.btnPlay.classList.toggle('is-playing', playing);
-  el.btnPlay.classList.remove('is-hint');
-  el.btnPlay.setAttribute('aria-label', state.live ? 'Pause live' : playing ? 'Pause replay' : 'Play replay');
-  el.btnPlay.title = state.live
-    ? 'Pause live (Space)'
-    : playing
-      ? 'Pause replay (Space)'
-      : 'Play replay (Space)';
-
-  el.btnFollow.classList.toggle('is-active', state.camera.follow);
-  el.btnFollow.setAttribute('aria-pressed', String(state.camera.follow));
-  el.btnFollow.title = state.camera.follow
-    ? 'Following Santa — click for free look'
-    : 'Free look — click to follow Santa';
+  const canFollow = state.santaActive;
+  el.btnFollow.classList.toggle('is-active', canFollow && state.camera.follow);
+  el.btnFollow.setAttribute('aria-pressed', String(canFollow && state.camera.follow));
+  el.btnFollow.disabled = !canFollow;
+  el.btnFollow.title = !canFollow
+    ? 'Follow Santa — available on Christmas night'
+    : state.camera.follow
+      ? 'Following Santa — click for home view'
+      : 'Free look — click to follow Santa';
 }
 
 function enterLive() {
   state.live = true;
-  state.playing = false;
+  state.previewEndMs = null;
   state.scrubbing = false;
   state.simMs = Date.now();
   syncMode();
-  syncSpeed();
   syncTransport();
   return true;
 }
@@ -233,19 +236,8 @@ function exitLive() {
   if (!state.live) return;
   state.simMs = Date.now();
   state.live = false;
-  state.playing = false;
+  state.previewEndMs = null;
   syncMode();
-  syncSpeed();
-  syncTransport();
-}
-
-function startReplay() {
-  state.live = false;
-  state.playing = true;
-  state.scrubbing = false;
-  state.simMs = Date.now() - DAY_MS;
-  syncMode();
-  syncSpeed();
   syncTransport();
 }
 
@@ -264,16 +256,16 @@ function buildTicks() {
   el.trackTicks.replaceChildren(fragment);
 }
 
-function updateTicks(simMs, nowMs) {
+function updateTicks(simMs, anchorMs) {
   const ticks = el.trackTicks.children;
-  const refreshWindow = Math.abs(nowMs - lastTicksWindowMs) > 1000;
-  if (refreshWindow) lastTicksWindowMs = nowMs;
+  const refreshWindow = Math.abs(anchorMs - lastTicksWindowMs) > 1000;
+  if (refreshWindow) lastTicksWindowMs = anchorMs;
   for (let i = 0; i < ticks.length; i += 1) {
     const tick = ticks[i];
     if (refreshWindow || tick.__occ === undefined) {
-      const occ = occurrenceAtOrBefore(nowMs, Number(tick.dataset.t) % DAY_SECONDS);
+      const occ = occurrenceAtOrBefore(anchorMs, Number(tick.dataset.t) % DAY_SECONDS);
       tick.__occ = occ;
-      const frac = clamp((occ - (nowMs - DAY_MS)) / DAY_MS, 0, 1);
+      const frac = clamp((occ - (anchorMs - DAY_MS)) / DAY_MS, 0, 1);
       tick.style.left = `${(frac * 100).toFixed(4)}%`;
     }
     tick.classList.toggle('is-passed', tick.__occ <= simMs + 1e-6);
@@ -286,11 +278,14 @@ function updateCamera(dt, santa) {
   const cam = state.camera;
   const targetMaxLat = maxCenterLat(cam.targetZoom);
 
-  if (cam.follow) {
+  if (cam.follow && santa) {
     const focus = smoothstep(FIT_ZOOM, 2.5, cam.targetZoom);
     cam.targetLat = clamp(santa.lat * (0.15 + 0.72 * focus), -targetMaxLat, targetMaxLat);
     // Keep the target in the same unwrapped longitude frame as the current camera.
     cam.targetLon = santa.lonU + 360 * Math.round((cam.lon - santa.lonU) / 360);
+  } else if (cam.follow) {
+    cam.targetLon = homeLon;
+    cam.targetLat = 0;
   } else {
     cam.targetLat = clamp(cam.targetLat, -targetMaxLat, targetMaxLat);
   }
@@ -319,6 +314,7 @@ function zoomBy(factor) {
 }
 
 function setFollow(flag) {
+  if (!state.santaActive) return;
   const cam = state.camera;
   if (cam.follow === flag) return;
   cam.follow = flag;
@@ -441,58 +437,38 @@ el.btnZoomIn.addEventListener('click', () => zoomBy(1.38));
 el.btnZoomOut.addEventListener('click', () => zoomBy(1 / 1.38));
 el.btnResetView.addEventListener('click', () => {
   state.camera.targetZoom = FIT_ZOOM;
-  state.camera.follow = true;
+  state.camera.follow = false;
+  state.camera.targetLon = homeLon;
+  state.camera.targetLat = 0;
   syncTransport();
 });
 el.btnFollow.addEventListener('click', () => setFollow(!state.camera.follow));
 
-// ---------- Playback ----------
-
-function togglePlay() {
-  if (state.live) {
-    exitLive();
-    return;
-  }
-  state.playing = !state.playing;
-  syncTransport();
-}
-
-el.btnPlay.addEventListener('click', togglePlay);
-el.btnRestart.addEventListener('click', startReplay);
-
-for (const button of el.speedChips) {
-  button.addEventListener('click', () => {
-    if (state.live) return;
-    state.speed = Number(button.dataset.speed);
-    if (!SPEEDS.includes(state.speed)) state.speed = 600;
-    syncSpeed();
-    syncTransport();
-  });
-}
+// ---------- Live button ----------
 
 el.liveBtn.addEventListener('click', () => enterLive());
 
 // ---------- Timeline scrub + hover tooltip ----------
 
-function timeMsFromClientX(clientX, nowMs = Date.now()) {
+function timeMsFromClientX(clientX, anchorMs) {
   const rect = el.trackWrap.getBoundingClientRect();
   const frac = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
-  return nowMs - DAY_MS + frac * DAY_MS;
+  return anchorMs - DAY_MS + frac * DAY_MS;
 }
 
 function updateTrackTip(clientX) {
   const rect = el.trackWrap.getBoundingClientRect();
   const localX = clamp(clientX - rect.left, 0, rect.width);
   const frac = localX / Math.max(1, rect.width);
-  const nowMs = Date.now();
-  const hoverMs = nowMs - DAY_MS + frac * DAY_MS;
+  const anchorMs = currentAnchorMs();
+  const hoverMs = anchorMs - DAY_MS + frac * DAY_MS;
 
   let nearest = null;
   let best = Infinity;
   for (const city of route.cities) {
     if (!city.highlight) continue;
-    const occ = occurrenceAtOrBefore(nowMs, city.tSec % DAY_SECONDS);
-    const px = ((occ - (nowMs - DAY_MS)) / DAY_MS) * rect.width;
+    const occ = occurrenceAtOrBefore(anchorMs, city.tSec % DAY_SECONDS);
+    const px = ((occ - (anchorMs - DAY_MS)) / DAY_MS) * rect.width;
     const dist = Math.abs(px - localX);
     if (dist < 11 && dist < best) {
       best = dist;
@@ -512,23 +488,20 @@ el.trackWrap.addEventListener('pointerdown', (event) => {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   event.preventDefault();
   scrub.active = true;
-  scrub.wasPlaying = !state.live && state.playing;
   if (state.live) {
     state.live = false;
-    state.playing = false;
+    state.previewEndMs = null;
     syncMode();
-    syncSpeed();
   }
-  state.playing = false;
   state.scrubbing = true;
-  state.simMs = timeMsFromClientX(event.clientX);
+  state.simMs = timeMsFromClientX(event.clientX, currentAnchorMs());
   syncTransport();
   updateTrackTip(event.clientX);
   el.trackWrap.setPointerCapture(event.pointerId);
 });
 
 el.trackWrap.addEventListener('pointermove', (event) => {
-  if (scrub.active) state.simMs = timeMsFromClientX(event.clientX);
+  if (scrub.active) state.simMs = timeMsFromClientX(event.clientX, currentAnchorMs());
   updateTrackTip(event.clientX);
 });
 
@@ -536,12 +509,16 @@ function endScrub(event, resume) {
   if (!scrub.active) return;
   scrub.active = false;
   state.scrubbing = false;
-  const nowMs = Date.now();
-  const frac = (state.simMs - (nowMs - DAY_MS)) / DAY_MS;
+  const anchorMs = currentAnchorMs();
+  const frac = (state.simMs - (anchorMs - DAY_MS)) / DAY_MS;
   if (resume && frac >= 0.9995) {
-    enterLive();
+    if (state.previewEndMs !== null) {
+      state.simMs = state.previewEndMs;
+      syncTransport();
+    } else {
+      enterLive();
+    }
   } else {
-    if (resume && scrub.wasPlaying && state.simMs < nowMs) state.playing = true;
     syncTransport();
   }
   try {
@@ -575,37 +552,34 @@ document.addEventListener('fullscreenchange', () => {
 });
 
 window.addEventListener('keydown', (event) => {
-  const target = event.target;
-  const onButton = target instanceof Element && target.closest('button');
-
-  if (event.code === 'Space') {
-    if (onButton) return;
-    event.preventDefault();
-    togglePlay();
-  } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
     if (state.live) {
       state.simMs = Date.now();
       state.live = false;
-      state.playing = false;
+      state.previewEndMs = null;
       syncMode();
-      syncSpeed();
     }
     const step = event.shiftKey ? 1800 : 300;
-    const nowMs = Date.now();
+    const anchorMs = currentAnchorMs();
     state.simMs = clamp(
       state.simMs + (event.key === 'ArrowRight' ? step : -step) * 1000,
-      nowMs - DAY_MS,
-      nowMs
+      anchorMs - DAY_MS,
+      anchorMs
     );
-    if (state.simMs >= nowMs - 500) enterLive();
-    else syncTransport();
+    if (state.simMs >= anchorMs - 500) {
+      if (state.previewEndMs !== null) state.simMs = state.previewEndMs;
+      else enterLive();
+    } else {
+      syncTransport();
+    }
     event.preventDefault();
   } else if (event.key === 'Home') {
-    state.live = false;
-    state.playing = false;
-    state.simMs = Date.now() - DAY_MS;
-    syncMode();
-    syncSpeed();
+    if (state.live) {
+      state.live = false;
+      state.previewEndMs = null;
+      syncMode();
+    }
+    state.simMs = currentAnchorMs() - DAY_MS;
     syncTransport();
     event.preventDefault();
   } else if (event.key === 'l' || event.key === 'L') {
@@ -648,12 +622,12 @@ function updateRealClocks() {
 
 // ---------- HUD ----------
 
-function updateHud(santa, simMs, nowMs, routeSec) {
+function updateHud(santa, simMs, anchorMs, routeSec, santaActive) {
   const clock = formatClock(routeSec);
   setText(el.simClock, clock);
   setText(el.simDate, fmtUtcDate.format(new Date(simMs)).toUpperCase());
 
-  const frac = clamp((simMs - (nowMs - DAY_MS)) / DAY_MS, 0, 1);
+  const frac = clamp((simMs - (anchorMs - DAY_MS)) / DAY_MS, 0, 1);
   const pctText = `${(frac * 100).toFixed(3)}%`;
   if (pctText !== lastPctText) {
     lastPctText = pctText;
@@ -666,13 +640,50 @@ function updateHud(santa, simMs, nowMs, routeSec) {
     );
   }
 
-  const routePctText = `${(clamp(routeSec / DAY_SECONDS, 0, 1) * 100).toFixed(3)}%`;
+  const hoursAgo = Math.max(0, (anchorMs - simMs) / 3600000);
+  const note =
+    state.previewEndMs !== null
+      ? `Preview · ${fmtUtcDate.format(new Date(simMs)).toUpperCase()}`
+      : state.live
+        ? 'Now · Live'
+        : hoursAgo < 0.05
+          ? 'Now'
+          : `Looking back · ${hoursAgo.toFixed(1)} h ago`;
+  setText(el.timelineNote, note);
+
+  const routePctText = `${(clamp(santaActive ? routeSec / DAY_SECONDS : 0, 0, 1) * 100).toFixed(3)}%`;
   if (routePctText !== lastRoutePctText) {
     lastRoutePctText = routePctText;
     el.routeFill.style.width = routePctText;
   }
 
-  updateTicks(simMs, nowMs);
+  updateTicks(simMs, anchorMs);
+
+  const complete = santaActive && routeSec >= DAY_SECONDS - 0.01;
+  const statusKey = !santaActive ? 'off' : complete ? 'complete' : 'flight';
+  if (statusKey !== lastStatusKey) {
+    lastStatusKey = statusKey;
+    el.statusCard.classList.toggle('is-off', statusKey === 'off');
+    el.statusCard.classList.toggle('is-complete', statusKey === 'complete');
+    setText(
+      el.statusText,
+      statusKey === 'off' ? 'Resting' : statusKey === 'complete' ? 'Mission complete' : 'In flight'
+    );
+    el.finale.hidden = statusKey !== 'complete';
+    updateAvoidBoxes();
+  }
+
+  if (!santaActive) {
+    setText(el.latestMicro, 'Next flight · Christmas night');
+    setText(el.statusPlace, 'North Pole');
+    setText(el.nextK, 'Next');
+    setText(el.nextStop, 'Christmas night · 25 Dec 00:00 UTC');
+    el.nextDot.hidden = true;
+    el.nextEta.hidden = true;
+    setText(el.statGifts, '0');
+    setText(el.statStops, `0 / ${route.cities.length}`);
+    return;
+  }
 
   const current = route.cities[santa.lastCityIndex];
   setText(el.latestMicro, `Latest delivery · ${current.region}`);
@@ -690,15 +701,6 @@ function updateHud(santa, simMs, nowMs, routeSec) {
     setText(el.nextStop, `All ${route.cities.length} stops complete`);
     el.nextDot.hidden = true;
     el.nextEta.hidden = true;
-  }
-
-  const complete = routeSec >= DAY_SECONDS - 0.01;
-  if (complete !== lastComplete) {
-    lastComplete = complete;
-    el.statusCard.classList.toggle('is-complete', complete);
-    setText(el.statusText, complete ? 'Mission complete' : 'In flight');
-    el.finale.hidden = !complete;
-    updateAvoidBoxes();
   }
 
   const gifts = Math.floor(TOTAL_GIFTS * clamp(routeSec / DAY_SECONDS, 0, 1));
@@ -806,18 +808,18 @@ function frame(timestamp) {
   frame.last = timestamp;
   elapsedReal += dt;
 
-  // Live follows the real clock; replay advances toward now at the chosen speed.
+  // Live follows the real clock; looking back holds the chosen past moment.
   const nowMs = Date.now();
-  if (state.live) {
-    state.simMs = nowMs;
-  } else if (state.playing && !state.scrubbing) {
-    state.simMs += dt * state.speed * 1000;
-    if (state.simMs >= nowMs) enterLive();
-  }
-
-  const simMs = state.live ? Date.now() : state.simMs;
+  if (state.live) state.simMs = nowMs;
+  const anchorMs = currentAnchorMs(nowMs);
+  const simMs = state.live ? nowMs : state.simMs;
   const routeSec = utcSecondsOfDay(simMs);
-  const santa = positionAt(route, routeSec);
+  const santaActive = isChristmasNight(simMs);
+  if (state.santaActive !== santaActive) {
+    state.santaActive = santaActive;
+    syncTransport();
+  }
+  const santa = santaActive ? positionAt(route, routeSec) : null;
   updateCamera(dt, santa);
 
   const camNow = {
@@ -830,8 +832,8 @@ function frame(timestamp) {
   earth.render({ camera: camNow, sun, timeSec: elapsedReal });
 
   const proj = createProjection(stageW, stageH, camNow);
-  const windowSec = labelWindowSeconds(state.live ? 1 : state.speed);
-  const heading = headingAt(route, routeSec);
+  const windowSec = LABEL_WINDOW_SECONDS;
+  const heading = santa ? headingAt(route, routeSec) : 0;
   const labelState = labels.update({
     t: routeSec,
     windowSec,
@@ -849,10 +851,14 @@ function frame(timestamp) {
     placed: labelState.placed,
     active: labelState.active,
     realTime: elapsedReal,
+    sun,
+    santaActive,
   });
-  overlay.drawSantaGlow(labelState.santaPoint, elapsedReal, stageW / 1920);
+  if (labelState.santaPoint) {
+    overlay.drawSantaGlow(labelState.santaPoint, elapsedReal, stageW / 1920);
+  }
 
-  updateHud(santa, simMs, nowMs, routeSec);
+  updateHud(santa, simMs, anchorMs, routeSec, santaActive);
   if (timestamp - lastRealClockPaint > 200) {
     lastRealClockPaint = timestamp;
     updateRealClocks();
@@ -864,10 +870,10 @@ function frame(timestamp) {
 // ---------- Boot ----------
 
 async function boot() {
-  setText(el.brandSub, 'Live flight · 24-hour loop');
+  setText(el.brandSub, 'Live daylight · Santa flies Christmas night');
   buildTicks();
   updateRealClocks();
-  syncSpeed();
+  state.santaActive = isChristmasNight(state.live ? Date.now() : state.simMs);
   syncMode();
   syncTransport();
   resize();
@@ -877,7 +883,7 @@ async function boot() {
 
   earth = new EarthRenderer(el.earth, images);
   overlay = new OverlayRenderer(el.fx, borders);
-  labels = new LabelLayer(el.labelLayer, route, Date.now());
+  labels = new LabelLayer(el.labelLayer, route, currentAnchorMs());
 
   try {
     await Promise.race([
@@ -888,14 +894,22 @@ async function boot() {
     /* fonts are optional */
   }
 
-  // Seed the camera on Santa so the first painted frame is already composed.
-  const santa0 = positionAt(route, utcSecondsOfDay(state.live ? Date.now() : state.simMs));
+  // Seed the camera on the user's time zone, or on Santa when following during Christmas night.
+  const seedMs = state.live ? Date.now() : state.simMs;
+  const santa0 = isChristmasNight(seedMs) ? positionAt(route, utcSecondsOfDay(seedMs)) : null;
   const cam = state.camera;
   cam.zoom = cam.targetZoom;
-  cam.lon = santa0.lonU;
-  cam.lat = 0;
-  cam.targetLon = santa0.lonU;
-  cam.targetLat = 0;
+  if (cam.follow && santa0) {
+    cam.lon = santa0.lonU;
+    cam.lat = 0;
+    cam.targetLon = santa0.lonU;
+    cam.targetLat = 0;
+  } else {
+    cam.lon = homeLon;
+    cam.lat = 0;
+    cam.targetLon = homeLon;
+    cam.targetLat = 0;
+  }
 
   resize();
   setLoader(1, 'Cleared for takeoff');
@@ -906,8 +920,9 @@ async function boot() {
     route,
     enterLive,
     exitLive,
-    startReplay,
     resize,
+    userTimeZone,
+    homeLon,
   };
 
   requestAnimationFrame((timestamp) => {
