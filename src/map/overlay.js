@@ -61,13 +61,12 @@ export class OverlayRenderer {
     this.drawGraticule(proj, u);
     this.drawBorders(proj, u);
 
-    const fullTrail = this.buildTrail(route, 0, t);
-    const recentTrail = this.buildTrail(route, Math.max(0, t - RECENT_TRAIL_SECONDS), t);
+    const tailStart = Math.max(0, t - RECENT_TRAIL_SECONDS);
+    const trail = this.buildTrail(route, tailStart, t);
 
     const zoomAmp = clamp(1 + 0.16 * (camera.zoom - 1), 1, 1.7);
     const sparkAmp = clamp(1 + 0.12 * (camera.zoom - 1), 1, 1.6);
-    if (fullTrail.length >= 2) this.strokeTrail(proj, fullTrail, u, 0.72, zoomAmp);
-    if (recentTrail.length >= 2) this.strokeTrail(proj, recentTrail, u, 1.0, zoomAmp);
+    if (trail.length >= 2) this.drawFadingTrail(proj, trail, u, zoomAmp, tailStart, t);
 
     this.drawStardust(route, t, realTime, u, proj, sparkAmp);
     this.drawCityMarks(active, placed, t, windowSec, realTime, u, proj);
@@ -75,6 +74,19 @@ export class OverlayRenderer {
 
   buildTrail(route, fromT, toT) {
     const points = [];
+    const push = (seg, f) => {
+      const p = pointAlongSegment(seg, f);
+      const time = seg.t0 + f * seg.dur;
+      const last = points[points.length - 1];
+      if (
+        !last ||
+        Math.abs(last.lat - p.lat) > 1e-7 ||
+        Math.abs(last.lonU - p.lonU) > 1e-7
+      ) {
+        points.push({ lat: p.lat, lonU: p.lonU, time });
+      }
+    };
+
     for (const seg of route.segments) {
       if (seg.t1 <= fromT) continue;
       if (seg.t0 >= toT) break;
@@ -83,29 +95,52 @@ export class OverlayRenderer {
       const f1 = clamp((toT - seg.t0) / seg.dur, 0, 1);
       if (f1 <= f0) continue;
 
-      if (points.length === 0) points.push(pointAlongSegment(seg, f0));
+      if (points.length === 0) push(seg, f0);
 
       for (let k = 1; k < TRAIL_SAMPLES; k += 1) {
         const f = k / TRAIL_SAMPLES;
-        if (f > f0 + 1e-6 && f < f1 - 1e-6) {
-          points.push({ lat: seg.pts[k].lat, lonU: seg.pts[k].lonU });
-        }
+        if (f > f0 + 1e-6 && f < f1 - 1e-6) push(seg, f);
       }
 
-      const endPoint = pointAlongSegment(seg, f1);
-      const last = points[points.length - 1];
-      if (
-        !last ||
-        Math.abs(last.lat - endPoint.lat) > 1e-7 ||
-        Math.abs(last.lonU - endPoint.lonU) > 1e-7
-      ) {
-        points.push(endPoint);
-      }
+      push(seg, f1);
     }
     return points;
   }
 
-  strokeTrail(proj, points, u, strength, amp = 1) {
+  /** Draw the last hour of trail in time slices so it fades to nothing at the tail. */
+  drawFadingTrail(proj, points, u, amp, tailStart, t) {
+    const duration = Math.max(1e-6, t - tailStart);
+    const chunks = 12;
+    for (let c = 0; c < chunks; c += 1) {
+      const a = tailStart + duration * (c / chunks);
+      const b = tailStart + duration * ((c + 1) / chunks);
+      const sub = [];
+      for (let i = 0; i < points.length - 1; i += 1) {
+        const p = points[i];
+        const q = points[i + 1];
+        if (q.time < a || p.time > b) continue;
+        const t0 = Math.max(p.time, a);
+        const t1 = Math.min(q.time, b);
+        if (t1 < t0) continue;
+        const span = q.time - p.time;
+        const f0 = span > 1e-9 ? (t0 - p.time) / span : 0;
+        const f1 = span > 1e-9 ? (t1 - p.time) / span : 0;
+        const p0 = { lat: p.lat + (q.lat - p.lat) * f0, lonU: p.lonU + (q.lonU - p.lonU) * f0 };
+        const p1 = { lat: p.lat + (q.lat - p.lat) * f1, lonU: p.lonU + (q.lonU - p.lonU) * f1 };
+        const last = sub[sub.length - 1];
+        if (!last || Math.abs(last.lat - p0.lat) > 1e-7 || Math.abs(last.lonU - p0.lonU) > 1e-7) {
+          sub.push(p0);
+        }
+        sub.push(p1);
+      }
+      if (sub.length < 2) continue;
+      const fade = clamp(((a + b) / 2 - tailStart) / duration, 0, 1);
+      const strength = Math.pow(fade, 1.35);
+      if (strength > 0.015) this.strokeTrail(proj, sub, u, strength, amp, false);
+    }
+  }
+
+  strokeTrail(proj, points, u, strength, amp = 1, withShadow = true) {
     const { ctx } = this;
     const tracePath = () => {
       ctx.beginPath();
@@ -126,8 +161,10 @@ export class OverlayRenderer {
     ctx.globalAlpha = 0.58 * strength;
     ctx.strokeStyle = '#130c04';
     ctx.lineWidth = 6.4 * u * amp;
-    ctx.shadowColor = 'rgba(8, 6, 2, 0.9)';
-    ctx.shadowBlur = 11 * u * amp;
+    if (withShadow) {
+      ctx.shadowColor = 'rgba(8, 6, 2, 0.9)';
+      ctx.shadowBlur = 11 * u * amp;
+    }
     ctx.stroke();
 
     // Wide amber aura
@@ -136,8 +173,10 @@ export class OverlayRenderer {
     ctx.globalAlpha = 0.46 * strength;
     ctx.strokeStyle = '#ffb54a';
     ctx.lineWidth = 8.4 * u * amp;
-    ctx.shadowColor = 'rgba(255, 170, 64, 0.95)';
-    ctx.shadowBlur = 22 * u * amp;
+    if (withShadow) {
+      ctx.shadowColor = 'rgba(255, 170, 64, 0.95)';
+      ctx.shadowBlur = 22 * u * amp;
+    }
     ctx.stroke();
 
     // Inner gold glow
@@ -145,8 +184,10 @@ export class OverlayRenderer {
     ctx.globalAlpha = 0.70 * strength;
     ctx.strokeStyle = '#ffd17a';
     ctx.lineWidth = 2.8 * u * amp;
-    ctx.shadowColor = 'rgba(255, 196, 100, 0.9)';
-    ctx.shadowBlur = 10 * u * amp;
+    if (withShadow) {
+      ctx.shadowColor = 'rgba(255, 196, 100, 0.9)';
+      ctx.shadowBlur = 10 * u * amp;
+    }
     ctx.stroke();
 
     // Bright core
@@ -165,18 +206,21 @@ export class OverlayRenderer {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
 
+    const tailStart = Math.max(0, t - RECENT_TRAIL_SECONDS);
     for (const seg of route.segments) {
       if (seg.t0 > t) break;
+      if (seg.t1 < tailStart) continue;
+      const fStart = clamp((tailStart - seg.t0) / seg.dur, 0, 1);
       const fEnd = clamp((t - seg.t0) / seg.dur, 0, 1);
-      const ageOfSegment = t - seg.t0;
 
       for (let k = 0; k <= 8; k += 1) {
         const f = k / 8;
-        if (f > fEnd + 1e-6) break;
-        const age = ageOfSegment - f * seg.dur;
-        const recent = age < RECENT_TRAIL_SECONDS;
-        if (!recent && k % 2 === 1) continue;
-        const count = recent ? 5 : 2;
+        if (f < fStart - 1e-6 || f > fEnd + 1e-6) continue;
+        const age = Math.max(0, t - (seg.t0 + f * seg.dur));
+        if (age > RECENT_TRAIL_SECONDS) continue;
+        const fade = Math.pow(clamp(1 - age / RECENT_TRAIL_SECONDS, 0, 1), 1.25);
+        if (fade < 0.02) continue;
+        const count = 4;
 
         const geo = pointAlongSegment(seg, f);
         const base = proj.screen(geo.lonU, geo.lat);
@@ -191,21 +235,17 @@ export class OverlayRenderer {
           const side = h1 < 0.5 ? -1 : 1;
           const dist = (2.5 + h2 * Math.sqrt(h2) * 27) * u * sparkAmp;
           const x = base.x + side * dist + (h3 - 0.5) * 9 * u;
-          const y = base.y + (h4 - 0.5) * 18 * u - (recent ? (1 + h3 * 7) * u : 0);
+          const y = base.y + (h4 - 0.5) * 18 * u - (1 + h3 * 7) * u;
           if (x < -24 || x > w + 24 || y < -24 || y > h + 24) continue;
 
           const twinkle = 0.55 + 0.45 * Math.sin(realTime * (1.2 + h3 * 2.6) + h1 * 30 + j * 1.9);
-          const oldFade = recent
-            ? 1
-            : clamp(1 - (age - RECENT_TRAIL_SECONDS) / 14400, 0.2, 1);
-          const alpha =
-            (recent ? 1.0 : 0.62) * Math.max(0.1, 0.35 + 0.65 * twinkle) * oldFade;
-          const r = (recent ? 1.45 + h4 * 3.25 : 1.05 + h4 * 2.15) * u * sparkAmp;
+          const alpha = Math.max(0.1, 0.35 + 0.65 * twinkle) * fade;
+          const r = (1.25 + h4 * 2.8) * u * sparkAmp;
           const flare = h2 > 0.80 ? 1.7 : 1;
 
           ctx.globalAlpha = Math.min(1, alpha);
           ctx.fillStyle = h3 > 0.62 ? '#ffd27a' : h3 > 0.28 ? '#ffe4a8' : '#fff1cf';
-          if (recent && (r * flare > 1.9 * u || h2 > 0.84)) {
+          if (r * flare > 1.9 * u || h2 > 0.84) {
             fourPointStar(ctx, x, y, r * flare * 1.25, 0.2, h1 * 3.14 + realTime * 0.2 * (h3 - 0.5));
           } else {
             ctx.beginPath();
@@ -413,4 +453,3 @@ export class OverlayRenderer {
     ctx.restore();
   }
 }
-
