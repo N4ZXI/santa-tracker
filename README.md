@@ -1,30 +1,39 @@
 # Santa Tracker — North Pole Flight Command
 
-A modern, realistic **16:9 Santa tracker** made for a TV, projector, or big monitor. It follows Santa's sleigh west around the world on a 24-hour loop with a satellite-style Earth, a live day/night terminator tied to the real clock, warm city lights, and a golden sparkle trail that fades within one hour.
+A modern, realistic **16:9 Santa tracker** made for a TV, projector, or big monitor. It shows a satellite-style Earth centered on the viewer's time zone, a live day/night terminator tied to the real clock, a small **SUN** marker at the point where the sun is at high noon, warm city lights, and a golden sparkle trail that fades within one hour. Santa and his sleigh are visible only on Christmas night.
 
 **Live site:** <https://n4zxi.github.io/santa-tracker/>
 
 > **Entertainment only.** This is a fictional simulation, not a real tracking service. It is not affiliated with NORAD, U.S. Northern Command, Google, or any other tracker. The route, arrival times, gift counter, and local-time schedule are invented for fun.
 
-## Live, slider, and replay
+## Time zone, live daylight, and SUN marker
 
-- **Live by default** — the page opens live. Santa's position follows the real UTC time of day, and the day/night terminator uses the actual current UTC timestamp. The **UTC time** in the dock and the **UTC now** clock at top right agree in live mode.
-- **24-hour slider** — the timeline always ends at **now / live** on the far right. Slide it left to inspect any moment in the last 24 hours. Ticks and labels move with the rolling window.
-- **Replay** — dragging the slider back switches to **Replay · last 24 hours**. The speed chips are enabled only in replay: `1×`, `60×`, `600×`, or `1800×`. Press play to move forward toward live; when replay reaches now, it returns to live automatically.
-- **Go live** — the gold **Go live** button appears in replay mode. Press it to return to live at the far right. `L` does the same, and `Home` jumps to 24 hours ago.
-- **One-hour trail** — the golden trail and its sparkles fade smoothly and disappear after one hour of simulated time.
+- **Your time zone is centered by default.** On load the page reads the browser's IANA time zone, for example `America/New_York`, converts its current UTC offset to a central longitude, and centers the world map there. The whole world stays visible at the default zoom, so the map is centered on your clock band without cutting off the rest of the planet.
+- **Live day/night terminator.** The sun position is calculated from the real UTC timestamp for the moment you are viewing. The terminator moves over the map accurately while the map stays centered on your time zone. Dragging the map or zooming does not change the sun position.
+- **SUN marker.** A small sun icon with a **SUN** label sits at the subsolar point: the latitude and longitude where the sun is directly overhead at high noon. It moves westward through the day as the Earth turns.
+- **Live by default.** The page opens at now. The **UTC time** in the dock and the **UTC now** clock at top right agree in live mode.
+- **Look-back slider.** The slim slider at the bottom sits at the far right for **now / live**. Drag it left to look back up to 24 hours. The map stays the main focus; there is no play button, speed control, or video-style transport. The slider is only a way to inspect the past window.
+- **Go live.** When you look back, the gold **Go live** button appears at the top right. Press it to return to now at the far right. `L` does the same, and `Home` jumps to 24 hours ago.
+- **Preview a date.** Use `?date=YYYY-MM-DD` to preview a UTC date, optionally with `?t=HH:MM` to pick a time. The slider then looks back 24 hours from that preview moment. For example, `/?date=2026-12-25&t=20:47` opens Christmas night at Lagos.
+
+## Christmas night only
+
+- **Santa flies only during the Christmas window:** 25 December, 00:00–24:00 UTC. That window covers Christmas Eve evening through Christmas night in the Americas, and Christmas Day into Boxing Day in Asia and Oceania.
+- **Outside that window Santa rests.** No sleigh marker, golden trail, sparkles, arrival pulses, or city callouts appear. The status card shows **Resting**, the North Pole, and the next Christmas night. The daylight map, time-zone centering, city lights, and SUN marker keep working all year.
+- **Looking back across Christmas.** The slider still covers the last 24 hours. On 26 December the window can include the end of Christmas night, so pulling the slider back shows Santa where he was at that past moment. When the viewed moment is outside 25 December UTC, Santa is hidden again.
+- **Route still starts at 00:00 UTC in London and ends at 24:00 UTC at the North Pole**, but only during that Christmas window.
 
 ## What is in the app
 
 - **16:9 stage** that scales to any screen and letterboxes cleanly on other shapes. Fullscreen button included.
 - **Realistic Earth** — NASA Blue Marble satellite imagery, drifting clouds, ocean sun glint, and soft country borders. All imagery is prepared locally at build time; there is no map API key and no runtime CDN.
-- **Day/night terminator** — calculated from the sun's position for the simulated UTC time, with a warm twilight band and a twilight-to-night blend.
+- **Day/night terminator** — calculated from the sun's position for the viewed UTC timestamp, with a warm twilight band and a twilight-to-night blend.
+- **SUN marker** — a small golden sun icon and label at the subsolar point (high noon).
 - **City lights** — a night-lights layer derived from NASA night imagery. Dense areas (Europe, US East, India, East Asia) glow the brightest, and the lights twinkle gently. Lights stay bright on the night side and appear only as a faint warm hint in daylight.
 - **Golden sparkle trail** — great-circle legs from stop to stop, a glowing gold core, a dark contrast underlay, and animated four-point sparkles. The tail fades over one hour and never stays longer than that.
-- **506 stops** — a rolling daily route that starts at **00:00 UTC** in London and ends at **24:00 UTC** at the North Pole. It touches all 50 U.S. states plus Washington, D.C., all 13 Canadian provinces and territories, all 32 Mexican states and Mexico City, and dense sweeps of South America, the Caribbean, Central America, Europe, Africa, Asia, and Oceania. It includes Greenland, wide coverage of India, China, the Middle East, and Africa, and Pacific island nations with known Christian populations.
+- **506 stops** — a 24-hour route that touches all 50 U.S. states plus Washington, D.C., all 13 Canadian provinces and territories, all 32 Mexican states and Mexico City, and dense sweeps of South America, the Caribbean, Central America, Europe, Africa, Asia, and Oceania. It includes Greenland, wide coverage of India, China, the Middle East, and Africa, and Pacific island nations with known Christian populations.
 - **City callouts** — **107 major, well-known cities** get a highlight card. Names pop in when Santa arrives, show the local arrival time, and fade out after he leaves. A collision solver keeps tight groups readable (for example Atlanta, Valdosta, Tampa, Orlando, and Miami). Minor stops still shape the golden trail and update the HUD, but have no callout or city pin.
-- **Mission HUD** — latest delivery, next stop with countdown, estimated gifts delivered, stops visited, UTC time for the viewed moment, your local clock, and the rolling 24-hour timeline.
-- **Playback** — in live mode the play button pauses by switching to replay; in replay it plays or pauses toward now. The circular-arrow button starts a full replay from 24 hours ago. Keyboard shortcuts, four replay speeds, follow-Santa camera, pan, and zoom are included.
+- **Mission HUD** — when Santa is flying: latest delivery, next stop with countdown, estimated gifts delivered, stops visited, UTC time for the viewed moment, and your local clock. When Santa is resting: a clear resting status and next flight time.
 
 ## Run locally
 
@@ -52,61 +61,56 @@ The production site is plain static files in `dist/` and can be hosted anywhere.
 
 | Action | How |
 | --- | --- |
-| Pause live / play or pause replay | Gold play button, or `Space` |
-| Replay last 24 hours | Circular arrow button next to play (starts at 24 h ago, playing) |
-| Jump to a time in the last 24 h | Click or drag the timeline |
+| Look back up to 24 hours | Click or drag the slim bottom slider to the left; far right is now |
+| Return to live now | Gold **Go live** button, or `L` |
+| Jump to 24 hours ago | `Home` (in a date preview, jumps 24 hours before the preview moment) |
+| Step time | `←` / `→` = 5 minutes, `Shift` + arrows = 30 minutes |
 | See a highlighted stop on the timeline | Hover a city tick |
-| Change replay speed | `1×` real time, `60×`, `600×` (default, 24 h in 2.4 min), `1800×` (24 h in 48 s). Enabled only in replay |
 | Pan the map | Drag. This switches to free look and turns off Follow Santa |
 | Zoom | Mouse wheel, pinch, double-click, or the `+` / `−` buttons |
-| Whole-world view | Globe button |
-| Follow Santa again | Follow button (crosshair) |
+| Home view (your time zone) | Globe button |
+| Follow Santa | Follow button (crosshair); available when Santa is flying on Christmas night |
 | Fullscreen | Button in the top-right corner, or `F` |
-| Step time | `←` / `→` = 5 minutes, `Shift` + arrows = 30 minutes |
-| Jump to 24 hours ago | `Home` (pauses at the start of the window) |
-| Return to live | Gold **Go live** button, or `L` |
 
-With Follow Santa on, the camera keeps the sleigh near the center and follows him west around the world, including across the International Date Line. Zoom in to make the camera center more tightly on his latitude.
+With Follow Santa on during Christmas night, the camera keeps the sleigh near the center and follows him west around the world, including across the International Date Line. Zoom in to make the camera center more tightly on his latitude. Press the globe button to return to the home view centered on your time zone.
 
 ## Preview a moment with URL parameters
 
-Useful while refining the look or setting up a big-screen display:
+Useful while refining the look, testing Christmas night, or setting up a big-screen display:
 
 | Parameter | Example | Meaning |
 | --- | --- | --- |
-| `t` | `?t=05:55` | Open in replay at the most recent occurrence of that UTC time within the last 24 hours (`HH:MM` or `HH:MM:SS`) |
-| `play` | `&play=1` | With `t`, play forward toward live. Without `t`, start replay at 24 hours ago |
-| `speed` | `&speed=1800` | Replay speed: `1`, `60`, `600`, or `1800` |
+| `t` | `?t=05:55` | Open at the most recent occurrence of that UTC time within the last 24 hours (`HH:MM` or `HH:MM:SS`) |
+| `date` | `?date=2026-12-25&t=20:47` | Preview that UTC date, anchored at the given time (or the current UTC time of day if `t` is omitted) |
 | `zoom` | `&zoom=2.6` | Initial zoom, from `1` to `7` |
-| `follow` | `&follow=0` | Start in free look instead of following Santa |
-| `live` | `?live=1` | Force live mode, ignoring `t` and `play` |
+| `follow` | `&follow=1` | Start by following Santa instead of the home time-zone view |
+| `live` | `?live=1` | Force live mode, ignoring `t` and `date` |
 
 Examples:
 
-- `/` — live now, with the actual current day/night terminator and the slider at the far right
-- `/?t=05:55&zoom=1.6` — replay at Miami and Havana (slider about halfway back)
-- `/?t=11:38&zoom=1.6` — Mexico City
-- `/?t=15:00&zoom=2` — Wenzhou and eastern China
-- `/?t=16:42&zoom=2.2` — Kochi and southern India
-- `/?t=17:41&zoom=1.8` — Tehran and the Middle East
-- `/?t=20:47&zoom=1.8` — Lagos and West Africa
-- `/?t=01:14&zoom=2` — Nuuk, Greenland
-- `/?play=1&speed=1800` — replay the last 24 hours at 30 minutes per second
+- `/` — live now, with the actual current day/night terminator, map centered on your time zone, and the slider at the far right
+- `/?date=2026-12-25&t=20:47` — preview Christmas night at Lagos and West Africa
+- `/?date=2026-12-25&t=15:00` — preview Christmas night at Wenzhou and eastern China
+- `/?date=2026-12-25&t=16:42&zoom=2.2` — preview Kochi and southern India
+- `/?date=2026-12-25&t=17:41&zoom=1.8` — preview Tehran and the Middle East
+- `/?date=2026-12-25&t=01:14&zoom=2` — preview Nuuk, Greenland
+- `/?t=05:55&zoom=1.6` — look back to Miami and Havana if that time is within the last 24 hours; on other dates Santa is resting
 
-## How the live clock, slider, and replay work
+## How the live clock, time zone, and look-back slider work
 
-- **Live mode** sets the simulated time to the real `Date.now()`. The sun position (declination and subsolar longitude) is calculated from that real timestamp each frame, so the day/night terminator is actual for the current moment.
-- **Slider window** is a rolling 24 hours ending at now. Position `100%` (far right) is live now; position `0%` is 24 hours ago. Dragging the slider sets the simulated timestamp to that past moment, and the terminator updates to the actual sun position for that timestamp.
-- **Route position** uses the UTC time of day of the simulated moment on the daily route. The route has no fixed calendar date.
-- **Replay** advances the simulated timestamp toward now at the selected speed. When it reaches now, the app switches back to live mode automatically. Speed chips are enabled only in replay.
+- **Time zone centering** uses `Intl.DateTimeFormat().resolvedOptions().timeZone` and the time zone's current UTC offset. For example, `America/New_York` in December is UTC-5, so the map centers at longitude -75°; `Asia/Kolkata` is UTC+5:30, so it centers at 82.5°E. The home view keeps the whole world in frame.
+- **Live mode** sets the simulated time to the real `Date.now()`. The sun position (declination and subsolar longitude) is calculated from that real timestamp each frame, so the day/night terminator and SUN marker are actual for the current moment.
+- **Slider window** is a rolling 24 hours ending at now. Position `100%` (far right) is live now; position `0%` is 24 hours ago. Dragging the slider sets the simulated timestamp to that past moment, and the terminator and SUN marker update to the actual sun position for that timestamp.
+- **Christmas gate** checks whether the viewed timestamp falls on 25 December in UTC. Only then are Santa's position, trail, sparkles, and callouts drawn. The route position uses the UTC time of day, so the same 24-hour route runs once during Christmas night.
+- **Date preview** (`?date=YYYY-MM-DD`) anchors the 24-hour window at the preview moment instead of the real clock. Dragging the slider then looks back 24 hours from that preview moment. **Go live** leaves preview mode and returns to the real clock.
 - **Go live** resets the simulated time to now, puts the slider at the far right, and hides the button again.
-- **Callouts** stay for at least 20 minutes of simulated time, and longer at replay speeds (capped at 64 minutes) so dense clusters stay readable.
+- **Callouts** stay for 20 minutes of simulated time so dense clusters remain readable, then fade out.
 
 ## Route data and year-2000 basis
 
 Foreign stops are chosen from countries with substantial Christian populations in year-2000-era records. The selection uses Christian shares from the CIA World Factbook 2000 and census entries collected by ARDA, with absolute population context from Pew Research's Global Christianity tables and the World Christian Encyclopedia (2nd edition, 2001, mid-2000 data). Percentages are mostly nominal affiliation, and there is no single consistent year-2000 global absolute series, so the stop list is a representative selection rather than a formal census ranking. It includes both majority-Christian countries and countries with smaller Christian shares but large Christian populations, such as China, India, Indonesia, Nigeria, Ethiopia, Egypt, Russia, the Philippines, and Brazil.
 
-The expanded route adds Greenland (Nuuk and Sisimiut), Christian heartlands and major cities across India (Kerala, Goa, the Northeast, Tamil Nadu, and major cities), China (including Wenzhou, Fuzhou, Shantou, Macau, and inland centres), the Middle East (Egypt, the Levant, Iraq, Iran, the Gulf, Turkey, and Cyprus), Africa (including Nigeria, DRC, Ethiopia, Kenya, Uganda, Tanzania, South Africa, Sierra Leone, and Indian Ocean islands), and Asia (Indonesia, Philippines, Malaysia, Sri Lanka, Myanmar, Pakistan, Central Asia, Korea, Japan, and Taiwan). Pacific island nations are included too.
+The route adds Greenland (Nuuk and Sisimiut), Christian heartlands and major cities across India (Kerala, Goa, the Northeast, Tamil Nadu, and major cities), China (including Wenzhou, Fuzhou, Shantou, Macau, and inland centres), the Middle East (Egypt, the Levant, Iraq, Iran, the Gulf, Turkey, and Cyprus), Africa (including Nigeria, DRC, Ethiopia, Kenya, Uganda, Tanzania, South Africa, Sierra Leone, and Indian Ocean islands), and Asia (Indonesia, Philippines, Malaysia, Sri Lanka, Myanmar, Pakistan, Central Asia, Korea, Japan, and Taiwan). Pacific island nations are included too.
 
 Within North America the route visits every U.S. state plus Washington, D.C., every Canadian province and territory, and every Mexican state plus Mexico City. Multiple stops are included in tightly known areas such as Florida, Georgia, Texas, and California. Only 107 major cities carry callout cards; the rest are trail stops. Local arrival times on cards use the city's IANA time zone for its latest visit in the rolling 24-hour window.
 
@@ -115,9 +119,11 @@ Sources: [CIA World Factbook 2000](https://worldfactbookarchive.org/archive/v457
 ## Make it yours
 
 - **Stops and times:** edit [`src/data/route-stops-a.js`](src/data/route-stops-a.js) and [`src/data/route-stops-b.js`](src/data/route-stops-b.js); [`src/data/cities.js`](src/data/cities.js) combines them in order. Each entry is `[name, region, latitude, longitude, UTC arrival "HH:MM", IANA time zone, highlight, admin]`. Set `highlight` to `true` for a major city callout, or `false` to only bend the golden trail. `admin` is an ISO-style code (`US-FL`, `CA-ON`, `MX-JAL`, and so on). Keep times strictly increasing, start at `00:00`, and end at `24:00`.
+- **Christmas window:** [`src/lib/route.js`](src/lib/route.js) has `isChristmasNight(ms)`. Change that function if you want a different date window.
+- **Time zone centering:** [`src/lib/timezone.js`](src/lib/timezone.js) reads the browser time zone and converts its offset to the home longitude.
 - **Colors and HUD:** edit CSS variables at the top of [`src/styles.css`](src/styles.css).
-- **Earth look:** the shader in [`src/map/earth.js`](src/map/earth.js) controls daylight, city-light strength, clouds, twilight, and glint.
-- **Trail and sparkles:** [`src/map/overlay.js`](src/map/overlay.js).
+- **Earth look:** the shader in [`src/map/earth.js`](src/map/earth.js) controls daylight, city-light strength, clouds, twilight, and glint; [`src/lib/astro.js`](src/lib/astro.js) calculates the sun position.
+- **Trail, sparkles, and SUN marker:** [`src/map/overlay.js`](src/map/overlay.js).
 - **Callout placement:** [`src/ui/labels.js`](src/ui/labels.js).
 - **Source imagery:** edit [`scripts/prepare-assets.mjs`](scripts/prepare-assets.mjs). Keep the day, lights, clouds, and water images at a 2:1 power-of-two size for WebGL mipmaps. You can also replace the generated files in `public/assets/` after running `npm run assets`.
 
@@ -125,16 +131,17 @@ Sources: [CIA World Factbook 2000](https://worldfactbookarchive.org/archive/v457
 
 ```text
 index.html                    16:9 stage and HUD markup
-src/main.js                   state, playback, camera, input, HUD wiring
+src/main.js                   state, look-back, camera, time zone, HUD wiring
 src/styles.css                visual system and animations
 src/data/cities.js            combines the two route data chunks
 src/data/route-stops-a.js     stops 1-253 (Europe, Americas, Pacific, Indonesia)
 src/data/route-stops-b.js     stops 254-506 (Asia, Middle East, Europe, Africa, North Pole)
-src/lib/route.js              great-circle segments, schedule, rolling-window helpers, 1-hour trail window
-src/lib/astro.js              solar position for the terminator
+src/lib/route.js              great-circle segments, schedule, rolling-window helpers, Christmas gate, 1-hour trail window
+src/lib/timezone.js           browser time zone and home longitude
+src/lib/astro.js              solar position for the terminator and SUN marker
 src/lib/geo.js                spherical math and map projection
 src/map/earth.js              WebGL Earth shader
-src/map/overlay.js            borders, trail, sparkles, ring pulses, Santa glow
+src/map/overlay.js            borders, trail, sparkles, SUN marker, ring pulses, Santa glow
 src/ui/labels.js              callout cards, collision solver, sleigh marker
 scripts/prepare-assets.mjs    downloads and prepares imagery, borders, fonts
 public/assets/                generated Earth textures and borders (not committed)

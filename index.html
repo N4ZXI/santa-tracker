@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#030814" />
     <meta
       name="description"
-      content="North Pole Flight Command — a modern 16:9 Santa tracker with live day/night terminator, city lights and a golden sparkle trail. For entertainment only."
+      content="North Pole Flight Command — a modern 16:9 Santa tracker with live day/night terminator, time-zone map centering, SUN marker, city lights and a golden sparkle trail. For entertainment only."
     />
     <title>Santa Tracker · North Pole Flight Command</title>
     <link
@@ -44,7 +44,7 @@
               <div class="brand-copy">
                 <div class="brand-eyebrow">North Pole Flight Command</div>
                 <h1 class="brand-title">Santa <span>Tracker</span></h1>
-                <div class="brand-sub" id="brand-sub">Live flight · 24-hour loop</div>
+                <div class="brand-sub" id="brand-sub">Live daylight · Santa flies Christmas night</div>
               </div>
             </div>
 
@@ -54,7 +54,7 @@
               </button>
               <div class="mode-badge" id="mode-badge" title="An entertainment simulation, not a real flight">
                 <span class="mode-dot"></span>
-                <span id="mode-text">Entertainment simulation</span>
+                <span id="mode-text">Live · real daylight</span>
               </div>
               <div class="clock-panel glass" aria-label="Current clocks">
                 <div class="clock-block">
@@ -80,17 +80,17 @@
               <span class="eyebrow">Santa status</span>
               <span class="status-pill" id="status-pill">
                 <i></i>
-                <span id="status-text">In flight</span>
+                <span id="status-text">Resting</span>
               </span>
             </div>
             <div class="status-now">
-              <div class="micro" id="latest-micro">Latest delivery · United Kingdom</div>
-              <div class="status-place" id="status-place">London</div>
+              <div class="micro" id="latest-micro">Next flight · Christmas night</div>
+              <div class="status-place" id="status-place">North Pole</div>
               <div class="status-next">
                 <span class="next-k" id="next-k">Next</span>
-                <span class="next-name" id="next-stop">Cardiff, Wales</span>
-                <span class="next-dot" id="next-dot">·</span>
-                <span class="next-eta" id="next-eta">in 2 min</span>
+                <span class="next-name" id="next-stop">Christmas night · 25 Dec 00:00 UTC</span>
+                <span class="next-dot" id="next-dot" hidden>·</span>
+                <span class="next-eta" id="next-eta" hidden></span>
               </div>
             </div>
             <div class="stats-row">
@@ -100,7 +100,7 @@
               </div>
               <div class="stat stat-right">
                 <span class="stat-k">Stops visited</span>
-                <span class="stat-v" id="stat-stops">1 / 506</span>
+                <span class="stat-v" id="stat-stops">0 / 506</span>
               </div>
             </div>
             <div class="route-bar" aria-hidden="true"><i id="route-fill"></i></div>
@@ -113,7 +113,7 @@
             <button class="tool-btn glass" id="btn-zoom-out" type="button" title="Zoom out" aria-label="Zoom out">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
             </button>
-            <button class="tool-btn glass" id="btn-reset-view" type="button" title="Whole world view" aria-label="Reset to whole world view">
+            <button class="tool-btn glass" id="btn-reset-view" type="button" title="Home view — center on your time zone" aria-label="Center the map on your time zone">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.7" />
                 <path d="M3.8 12h16.4M12 3.8c2.4 2.3 3.6 5 3.6 8.2s-1.2 5.9-3.6 8.2c-2.4-2.3-3.6-5-3.6-8.2s1.2-5.9 3.6-8.2z" fill="none" stroke="currentColor" stroke-width="1.5" />
@@ -143,16 +143,6 @@
           </div>
 
           <footer class="dock glass" id="dock">
-            <div class="transport">
-              <button class="play-btn" id="btn-play" type="button" title="Pause live (Space)" aria-label="Pause live">
-                <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z" fill="currentColor" /></svg>
-                <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.4" y="5" width="4.1" height="14" rx="1.2" fill="currentColor" /><rect x="13.5" y="5" width="4.1" height="14" rx="1.2" fill="currentColor" /></svg>
-              </button>
-              <button class="ghost-btn" id="btn-restart" type="button" title="Replay last 24 hours" aria-label="Replay last 24 hours">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3M3.5 4.6v5h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" /></svg>
-              </button>
-            </div>
-
             <div class="timeline">
               <div class="timeline-top">
                 <div class="timeline-now">
@@ -161,14 +151,14 @@
                   <span class="sim-utc">UTC</span>
                   <span class="sim-date" id="sim-date">TODAY</span>
                 </div>
-                <div class="timeline-note">24 h ago <span>·</span> Now · Live</div>
+                <div class="timeline-note" id="timeline-note">Now · Live</div>
               </div>
               <div
                 class="track-wrap"
                 id="track-wrap"
                 role="slider"
                 tabindex="0"
-                aria-label="Last 24 hours, ending at live now"
+                aria-label="Look back up to 24 hours, ending at now"
                 aria-valuemin="0"
                 aria-valuemax="1440"
                 aria-valuenow="0"
@@ -179,18 +169,9 @@
                 <div class="track-thumb" id="track-thumb"></div>
                 <div class="track-tip" id="track-tip" hidden></div>
               </div>
-            </div>
-
-            <div class="speed-block">
-              <div class="speed-head">
-                <span class="eyebrow">Speed</span>
-                <span class="speed-note" id="speed-note">10 MIN / SEC</span>
-              </div>
-              <div class="speed-chips" role="group" aria-label="Playback speed">
-                <button class="speed-chip" type="button" data-speed="1" title="Real time">1×</button>
-                <button class="speed-chip" type="button" data-speed="60" title="1 minute per second">60×</button>
-                <button class="speed-chip" type="button" data-speed="600" title="10 minutes per second">600×</button>
-                <button class="speed-chip" type="button" data-speed="1800" title="30 minutes per second">1800×</button>
+              <div class="timeline-ends" aria-hidden="true">
+                <span>24 h ago</span>
+                <span>Now</span>
               </div>
             </div>
           </footer>
