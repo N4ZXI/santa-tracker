@@ -2,29 +2,30 @@ import { CITIES } from '../data/cities.js';
 import { clamp, lonDelta, slerpLatLon } from './geo.js';
 
 export const DAY_SECONDS = 86400;
+export const DAY_MS = DAY_SECONDS * 1000;
 export const TOTAL_GIFTS = 2450000000;
 export const TRAIL_SAMPLES = 20;
-export const RECENT_TRAIL_SECONDS = 150 * 60;
+export const RECENT_TRAIL_SECONDS = 60 * 60; // The golden tail fades out after one hour.
 
-/**
- * Pick the Christmas Day session. During 25 December (and the morning of the 26th)
- * the session is the current year; after that, it rolls to next year.
- */
-export function getSession(nowMs = Date.now()) {
-  const date = new Date(nowMs);
-  const year = date.getUTCFullYear();
-  const rollover = Date.UTC(year, 11, 26, 12, 0, 0);
-  const sessionYear = nowMs < rollover ? year : year + 1;
-  const startMs = Date.UTC(sessionYear, 11, 25, 0, 0, 0);
-  const endMs = startMs + DAY_SECONDS * 1000;
-  const liveOffset = (nowMs - startMs) / 1000;
-  return {
-    year: sessionYear,
-    startMs,
-    endMs,
-    liveOffset,
-    liveAvailable: liveOffset >= 0 && liveOffset < DAY_SECONDS,
-  };
+/** Seconds since UTC midnight for an absolute timestamp (0..86400). */
+export function utcSecondsOfDay(ms) {
+  const date = new Date(ms);
+  return (
+    date.getUTCHours() * 3600 +
+    date.getUTCMinutes() * 60 +
+    date.getUTCSeconds() +
+    date.getUTCMilliseconds() / 1000
+  );
+}
+
+/** Latest UTC timestamp at or before ms whose time of day matches tSec. */
+export function occurrenceAtOrBefore(ms, tSec) {
+  const date = new Date(ms);
+  const dayStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+  const tod = ((tSec % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
+  let occ = dayStart + tod * 1000;
+  if (occ > ms + 1e-6) occ -= DAY_MS;
+  return occ;
 }
 
 /** Point at fraction f (0..1) of a precomputed great-circle segment. */
@@ -80,7 +81,7 @@ export function buildRoute() {
   return { cities, segments, unwrappedLons };
 }
 
-/** Santa's position and progress at a given second of Christmas Day. */
+/** Santa's position and progress at a given second of the daily 24-hour route. */
 export function positionAt(route, tSec) {
   const t = clamp(tSec, 0, DAY_SECONDS);
   const { cities, segments } = route;
@@ -144,17 +145,18 @@ export function headingAt(route, tSec) {
 }
 
 /** Local arrival time at a stop, for the label's "LOCAL" line. */
-export function localArrivalTime(city, sessionStartMs) {
+export function localArrivalTime(city, referenceMs) {
   const formatter = new Intl.DateTimeFormat('en-GB', {
     timeZone: city.tz,
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
   });
-  return formatter.format(new Date(sessionStartMs + city.tSec * 1000));
+  const arrivalMs = occurrenceAtOrBefore(referenceMs, city.tSec);
+  return formatter.format(new Date(arrivalMs));
 }
 
-/** HH:MM for the mission clock (shows 24:00 at the end of Christmas Day). */
+/** HH:MM for the simulated UTC clock (shows 24:00 at the end of the route). */
 export function formatClock(tSec) {
   const total = clamp(Math.floor(tSec / 60 + 1e-6), 0, 1440);
   const hours = Math.floor(total / 60);

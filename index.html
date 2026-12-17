@@ -44,12 +44,12 @@
               <div class="brand-copy">
                 <div class="brand-eyebrow">North Pole Flight Command</div>
                 <h1 class="brand-title">Santa <span>Tracker</span></h1>
-                <div class="brand-sub" id="brand-sub">Christmas Day · 25 December</div>
+                <div class="brand-sub" id="brand-sub">Live flight · 24-hour loop</div>
               </div>
             </div>
 
             <div class="top-right">
-              <button class="live-btn" id="live-btn" type="button" hidden title="Sync the sleigh with the real UTC clock">
+              <button class="live-btn" id="live-btn" type="button" hidden title="Return to live now">
                 Go live
               </button>
               <div class="mode-badge" id="mode-badge" title="An entertainment simulation, not a real flight">
@@ -100,7 +100,7 @@
               </div>
               <div class="stat stat-right">
                 <span class="stat-k">Stops visited</span>
-                <span class="stat-v" id="stat-stops">1 / 290</span>
+                <span class="stat-v" id="stat-stops">1 / 506</span>
               </div>
             </div>
             <div class="route-bar" aria-hidden="true"><i id="route-fill"></i></div>
@@ -144,11 +144,11 @@
 
           <footer class="dock glass" id="dock">
             <div class="transport">
-              <button class="play-btn" id="btn-play" type="button" title="Play (Space)" aria-label="Play">
+              <button class="play-btn" id="btn-play" type="button" title="Pause live (Space)" aria-label="Pause live">
                 <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z" fill="currentColor" /></svg>
                 <svg class="ico-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.4" y="5" width="4.1" height="14" rx="1.2" fill="currentColor" /><rect x="13.5" y="5" width="4.1" height="14" rx="1.2" fill="currentColor" /></svg>
               </button>
-              <button class="ghost-btn" id="btn-restart" type="button" title="Restart from 00:00 UTC" aria-label="Restart from 00:00 UTC">
+              <button class="ghost-btn" id="btn-restart" type="button" title="Replay last 24 hours" aria-label="Replay last 24 hours">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3M3.5 4.6v5h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" /></svg>
               </button>
             </div>
@@ -156,22 +156,22 @@
             <div class="timeline">
               <div class="timeline-top">
                 <div class="timeline-now">
-                  <span class="eyebrow">Mission time</span>
-                  <span class="sim-clock" id="sim-clock">00:06</span>
+                  <span class="eyebrow">UTC time</span>
+                  <span class="sim-clock" id="sim-clock">00:00</span>
                   <span class="sim-utc">UTC</span>
-                  <span class="sim-date" id="sim-date">25 DEC</span>
+                  <span class="sim-date" id="sim-date">TODAY</span>
                 </div>
-                <div class="timeline-note">GMT-0 departure 00:00 <span>·</span> Home 24:00</div>
+                <div class="timeline-note">24 h ago <span>·</span> Now · Live</div>
               </div>
               <div
                 class="track-wrap"
                 id="track-wrap"
                 role="slider"
                 tabindex="0"
-                aria-label="Christmas Day mission time"
+                aria-label="Last 24 hours, ending at live now"
                 aria-valuemin="0"
                 aria-valuemax="1440"
-                aria-valuenow="6"
+                aria-valuenow="0"
               >
                 <div class="track"></div>
                 <div class="track-fill" id="track-fill"></div>

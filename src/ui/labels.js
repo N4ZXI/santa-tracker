@@ -6,7 +6,7 @@ import { localArrivalTime } from '../lib/route.js';
  * A small collision solver keeps nearby calls (for example the Florida cluster) readable.
  */
 export class LabelLayer {
-  constructor(layerEl, route, sessionStartMs) {
+  constructor(layerEl, route, referenceMs) {
     this.layer = layerEl;
     this.route = route;
     this.w = 1;
@@ -26,7 +26,7 @@ export class LabelLayer {
         const el = document.createElement('div');
         el.className = `city-label${city.special ? ' is-special' : ''}`;
         el.dataset.city = String(city.id);
-        const local = localArrivalTime(city, sessionStartMs);
+        const local = localArrivalTime(city, referenceMs);
         el.innerHTML = `
           <div class="city-card">
             <span class="city-name">${city.name}</span>
@@ -66,7 +66,7 @@ export class LabelLayer {
     }
 
     this.cityData = cityData;
-    this.sessionStartMs = sessionStartMs;
+    this.referenceMs = referenceMs;
   }
 
   setSize(width, height) {
@@ -117,8 +117,8 @@ export class LabelLayer {
     if (santaPoint.x > -sr && santaPoint.x < w + sr && santaPoint.y > -sr && santaPoint.y < h + sr) {
       occupied.push({
         x1: santaPoint.x - sr,
-        x2: santaPoint.x + sr,
         y1: santaPoint.y - sr,
+        x2: santaPoint.x + sr,
         y2: santaPoint.y + sr,
       });
     }
@@ -247,4 +247,3 @@ export class LabelLayer {
     return this.placed;
   }
 }
-
