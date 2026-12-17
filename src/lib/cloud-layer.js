@@ -1,19 +1,29 @@
 import { fetchCloudFrameTimes, fetchSatelliteCloudsAt } from './satellite-clouds.js';
-import { readCloudArchive, putCloudFrame, deleteCloudFrames } from './cloud-archive.js';
 
-const CLOUD_REFRESH_MS = 5 * 60 * 1000; // Check NOAA for new imagery every 5 minutes.
+const CLOUD_REFRESH_MS = 5 * 60 * 1000; // Check NOAA for a newer frame every 5 minutes.
 const CLOUD_RETRY_MS = 2 * 60 * 1000;
-const CLOUD_ARCHIVE_KEEP_MS = 25 * 60 * 60 * 1000; // 24-hour slider plus an hour of overlap.
-const CLOUD_CACHE_SIZE = 6;
 const CLOUD_STORAGE_KEY = 'santa-tracker:clouds';
+const LEGACY_ARCHIVE_DB = 'santa-tracker-clouds';
+
+/** Remove cloud history saved by earlier versions of the app. */
+function removeLegacyCloudArchive() {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const request = indexedDB.deleteDatabase(LEGACY_ARCHIVE_DB);
+    request.onblocked = () => {};
+    request.onerror = () => {};
+  } catch {
+    /* IndexedDB can be unavailable; there is nothing to remove. */
+  }
+}
 
 /**
- * Satellite cloud layer controller.
+ * Current satellite cloud controller.
  *
- * Keeps a rolling, browser-local archive of NOAA cloud masks, matches the
- * look-back slider to recorded frames, and handles the cloud on/off button.
- * NOAA's global mosaic updates hourly; the controller checks for new frames
- * every 5 minutes and saves each new frame it finds.
+ * Shows the newest NOAA cloud frame only while the map is live. Look-back and
+ * preview views hide cloud cover. The controller checks NOAA every 5 minutes
+ * and keeps the cloud cover updated as real time moves forward, without
+ * recording a cloud history in the browser.
  */
 export class CloudLayer {
   constructor({ button = null, legendItem = null, legendSource = null, getView }) {
@@ -26,26 +36,19 @@ export class CloudLayer {
 
     this.refreshTimer = 0;
     this.refreshInFlight = false;
+    this.started = false;
     this.status = 'loading'; // 'loading' | 'live' | 'fallback'
     this.stamp = null;
-    this.latestTimeMs = null;
-    this.direct = null;
-    this.storeWarningShown = false;
-
-    this.archiveTimes = [];
-    this.frameBlobs = new Map();
-    this.sourceCache = new Map();
-    this.failedFrames = new Set();
-    this.seedQueue = [];
-    this.seedQueued = new Set();
-    this.seedActive = false;
-    this.emptyCanvas = null;
-
-    this.currentView = { kind: 'off' };
-    this.viewSignature = '';
+    this.frameTimeMs = null;
+    this.frameSource = null;
+    this.frameKey = '';
+    this.directSeq = 0;
     this.appliedKey = 'fallback';
-    this.requestKey = '';
-    this.requestSeq = 0;
+    this.lastAttemptMs = 0;
+    this.lastSuccessMs = 0;
+
+    this.currentView = { kind: 'loading', live: true };
+    this.viewSignature = '';
 
     this.enabled = true;
     try {
@@ -70,7 +73,10 @@ export class CloudLayer {
     });
 
     if (this.button) {
-      this.button.addEventListener('click', () => this.setEnabled(!this.enabled));
+      this.button.addEventListener('click', () => {
+        if (!this.isLive()) return;
+        this.setEnabled(!this.enabled);
+      });
     }
     this.updateButton();
   }
@@ -79,28 +85,45 @@ export class CloudLayer {
   attachEarth(earth, fallbackSource) {
     this.earth = earth;
     this.fallbackSource = fallbackSource;
-    earth.setCloudsVisible(this.enabled);
+    this.appliedKey = '';
     this.sync(Date.now());
   }
 
-  /** Start the NOAA refresh loop and load saved frames without delaying startup. */
+  /** Start checking NOAA for current clouds and keep the page's live state in sync. */
   start() {
+    if (this.started) return;
+    this.started = true;
+    removeLegacyCloudArchive();
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && this.isLive()) this.refreshIfStale();
+    });
+    window.addEventListener('online', () => {
+      if (this.isLive()) this.refreshIfStale();
+    });
     this.refresh();
-    this.initArchive();
+  }
+
+  isLive(nowMs = Date.now()) {
+    const view = this.getView ? this.getView() : { live: true, simMs: nowMs, preview: false };
+    return Boolean(view.live) && !view.preview;
   }
 
   getState() {
+    const phase = this.currentView.live
+      ? 'live'
+      : this.getView?.().preview
+        ? 'preview'
+        : 'lookback';
     return {
       status: this.status,
       stamp: this.stamp,
-      live: Boolean(this.earth?.cloudsLive),
+      live: this.isLive(),
       cloudsVisible: Boolean(this.earth?.cloudsVisible),
       cloudsEnabled: this.enabled,
-      archiveCount: this.archiveTimes.length,
-      archiveTimes: [...this.archiveTimes],
-      seeding: this.seedQueue.length + (this.seedActive ? 1 : 0),
+      frameTimeMs: this.frameTimeMs,
+      lastSuccessMs: this.lastSuccessMs,
       viewKind: this.currentView.kind,
-      viewPhase: this.currentView.phase ?? null,
+      viewPhase: this.currentView.live ? phase : null,
       viewTimeMs: this.currentView.timeMs ?? null,
       displayedKey: this.appliedKey,
       legend: this.legendSource?.textContent ?? '',
@@ -112,16 +135,22 @@ export class CloudLayer {
     if (this.enabled === next) return;
     this.enabled = next;
     if (persist) this.persistPreference();
-    this.updateButton();
     this.viewSignature = '';
     this.sync(Date.now());
   }
 
   updateButton() {
     if (!this.button) return;
-    const title = this.enabled ? 'Hide cloud cover' : 'Show cloud cover';
-    this.button.classList.toggle('is-active', this.enabled);
-    this.button.setAttribute('aria-pressed', String(this.enabled));
+    const live = this.isLive();
+    const active = live && this.enabled;
+    this.button.disabled = !live;
+    this.button.classList.toggle('is-active', active);
+    this.button.setAttribute('aria-pressed', String(active));
+    const title = !live
+      ? 'Cloud cover is shown only in live view'
+      : this.enabled
+        ? 'Hide cloud cover'
+        : 'Show cloud cover';
     this.button.title = title;
     this.button.setAttribute('aria-label', title);
   }
@@ -134,109 +163,34 @@ export class CloudLayer {
     }
   }
 
-  // ---------- Archive bookkeeping ----------
-
-  hasArchiveTime(timeMs) {
-    let lo = 0;
-    let hi = this.archiveTimes.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      const value = this.archiveTimes[mid];
-      if (value === timeMs) return true;
-      if (value < timeMs) lo = mid + 1;
-      else hi = mid - 1;
-    }
-    return false;
-  }
-
-  addArchiveTime(timeMs) {
-    if (this.hasArchiveTime(timeMs)) return false;
-    let lo = 0;
-    let hi = this.archiveTimes.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (this.archiveTimes[mid] < timeMs) lo = mid + 1;
-      else hi = mid;
-    }
-    this.archiveTimes.splice(lo, 0, timeMs);
-    return true;
-  }
-
-  latestArchiveTime() {
-    return this.archiveTimes.length
-      ? this.archiveTimes[this.archiveTimes.length - 1]
-      : null;
-  }
-
-  archiveFloor(targetMs) {
-    let lo = 0;
-    let hi = this.archiveTimes.length - 1;
-    let found = null;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (this.archiveTimes[mid] <= targetMs) {
-        found = this.archiveTimes[mid];
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    return found;
-  }
-
   // ---------- View selection ----------
 
-  currentContext(nowMs = Date.now()) {
-    const ctx = this.getView ? this.getView() : { live: true, simMs: nowMs, preview: false };
-    return {
-      live: Boolean(ctx.live),
-      preview: Boolean(ctx.preview),
-      simMs: ctx.live ? nowMs : ctx.simMs,
-    };
-  }
-
-  currentViewFor(nowMs = Date.now()) {
-    const ctx = this.currentContext(nowMs);
-    return this.computeView(ctx.simMs, ctx.live, ctx.preview);
-  }
-
-  computeView(simMs, live, preview) {
-    if (!this.enabled) return { kind: 'off' };
-    const latestTime = this.latestArchiveTime();
-    if (latestTime === null) {
-      if (this.direct) return { kind: 'direct', phase: live ? 'live' : 'lookback' };
-      if (this.status === 'fallback') return { kind: 'fallback' };
-      return { kind: 'loading' };
+  computeView(live) {
+    if (!live) return { kind: 'off', reason: 'history', live: false };
+    if (!this.enabled) return { kind: 'off', reason: 'user', live: true };
+    if (this.frameSource && this.frameTimeMs !== null) {
+      return {
+        kind: 'frame',
+        live: true,
+        timeMs: this.frameTimeMs,
+        key: this.frameKey,
+      };
     }
-    if (live) {
-      if (this.failedFrames.has(latestTime)) return { kind: 'missing' };
-      return { kind: 'frame', timeMs: latestTime, phase: 'live' };
+    if (this.frameSource) {
+      return { kind: 'direct', live: true, key: this.frameKey };
     }
-    const floor = this.archiveFloor(simMs);
-    if (preview) {
-      if (floor !== null && !this.failedFrames.has(floor)) {
-        return {
-          kind: 'frame',
-          timeMs: floor,
-          phase: simMs > latestTime ? 'preview' : 'lookback',
-        };
-      }
-      if (!this.failedFrames.has(latestTime)) {
-        return { kind: 'frame', timeMs: latestTime, phase: 'preview' };
-      }
-      return { kind: 'missing' };
-    }
-    if (floor === null || this.failedFrames.has(floor)) return { kind: 'missing' };
-    return { kind: 'frame', timeMs: floor, phase: 'lookback' };
+    if (this.status === 'fallback') return { kind: 'fallback', live: true };
+    return { kind: 'loading', live: true };
   }
 
   viewKey(view) {
     return [
-      this.status,
-      this.enabled ? 'on' : 'off',
       view.kind,
-      view.phase || '',
+      view.reason || '',
+      view.live ? 'live' : 'history',
+      this.enabled ? 'on' : 'off',
       view.timeMs ?? '',
+      view.key || '',
     ].join('|');
   }
 
@@ -251,324 +205,88 @@ export class CloudLayer {
   }
 
   updateUi() {
+    this.updateButton();
     if (!this.legendSource) return;
     const view = this.currentView;
-    const off = !this.enabled || view.kind === 'off';
+    const off = view.kind === 'off';
     if (this.legendItem) this.legendItem.classList.toggle('is-off', off);
+
+    if (!view.live) {
+      this.legendSource.textContent = 'Satellite clouds · live only';
+      this.legendSource.title =
+        'Cloud cover is hidden while looking back or previewing another time. Return to live to see current clouds.';
+      return;
+    }
     if (off) {
       this.legendSource.textContent = 'Satellite clouds · off';
       this.legendSource.title =
-        'Satellite cloud cover is hidden. Use the cloud button to show it again.';
+        'Current satellite cloud cover is hidden. Use the cloud button to show it again.';
       return;
     }
     if (view.kind === 'frame') {
       const stamp = this.stampLabel(view.timeMs);
       this.legendSource.textContent = `Satellite clouds · ${stamp}`;
-      const titleStamp = this.titleStamp(view.timeMs);
-      const count = this.archiveTimes.length;
-      if (view.phase === 'live') {
-        const archiveNote = count
-          ? ` ${count} frame${count === 1 ? '' : 's'} stored for the last 24 h.`
-          : '';
-        this.legendSource.title = `Cloud cover from NOAA/NESDIS GMGSI infrared satellite imagery, latest frame ${titleStamp}.${archiveNote}`;
-      } else if (view.phase === 'preview') {
-        this.legendSource.title = `Preview uses the latest available NOAA/NESDIS GMGSI satellite frame, ${titleStamp}.`;
-      } else {
-        this.legendSource.title =
-          `Recorded NOAA/NESDIS GMGSI frame from ${titleStamp}, the latest recorded frame at or before the time you are viewing. ` +
-          'Cloud frames are checked every 5 minutes while this page stays open and kept for 24 hours; the NOAA global mosaic itself updates hourly.';
-      }
-    } else if (view.kind === 'missing') {
-      this.legendSource.textContent = 'Satellite clouds · no frame';
-      this.legendSource.title =
-        'No satellite cloud frame was recorded for this time. Cloud frames are checked every 5 minutes while this page stays open and kept for 24 hours; the NOAA global mosaic itself updates hourly.';
+      this.legendSource.title = `Current cloud cover from NOAA/NESDIS GMGSI infrared satellite imagery, latest frame ${this.titleStamp(view.timeMs)}. Checked every 5 minutes while live.`;
     } else if (view.kind === 'fallback') {
       this.legendSource.textContent = 'Satellite clouds · fallback';
       this.legendSource.title =
-        'Live NOAA satellite imagery is unavailable. Showing the built-in cloud layer.';
+        'Current NOAA satellite imagery is unavailable. Showing the built-in cloud layer and retrying every 2 minutes while live.';
     } else if (view.kind === 'direct') {
       this.legendSource.textContent = 'Satellite clouds · live';
       this.legendSource.title =
-        'Cloud cover from the latest NOAA/NESDIS GMGSI infrared satellite imagery.';
+        'Current cloud cover from NOAA/NESDIS GMGSI infrared satellite imagery. Checked every 5 minutes while live.';
     } else {
       this.legendSource.textContent = 'Satellite clouds · loading';
       this.legendSource.title = 'Loading the latest NOAA satellite cloud imagery.';
     }
   }
 
-  // ---------- Frame storage & memory cache ----------
-
-  closeSource(source) {
-    if (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) {
-      try {
-        source.close();
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-
-  cacheSource(timeMs, source) {
-    const existing = this.sourceCache.get(timeMs);
-    if (existing && existing !== source) this.closeSource(existing);
-    this.sourceCache.delete(timeMs);
-    this.sourceCache.set(timeMs, source);
-    while (this.sourceCache.size > CLOUD_CACHE_SIZE) {
-      const [oldTime, oldSource] = this.sourceCache.entries().next().value;
-      this.sourceCache.delete(oldTime);
-      if (oldTime !== timeMs) this.closeSource(oldSource);
-    }
-  }
-
-  getCachedSource(timeMs) {
-    const source = this.sourceCache.get(timeMs);
-    if (!source) return null;
-    this.sourceCache.delete(timeMs);
-    this.sourceCache.set(timeMs, source);
-    return source;
-  }
-
-  emptySource() {
-    if (!this.emptyCanvas) {
-      this.emptyCanvas = document.createElement('canvas');
-      this.emptyCanvas.width = 2;
-      this.emptyCanvas.height = 2;
-      const ctx = this.emptyCanvas.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, 2, 2);
-      }
-    }
-    return this.emptyCanvas;
-  }
-
-  warnStoreOnce(message, error) {
-    if (this.storeWarningShown) return;
-    this.storeWarningShown = true;
-    console.warn(message, error);
-  }
-
-  addFrame(timeMs, source) {
-    if (!Number.isFinite(timeMs) || !source) return;
-    this.addArchiveTime(timeMs);
-    this.failedFrames.delete(timeMs);
-    this.cacheSource(timeMs, source);
-    if (source.toBlob && !this.frameBlobs.has(timeMs)) {
-      source.toBlob(
-        (blob) => {
-          if (!blob) return;
-          this.frameBlobs.set(timeMs, blob);
-          putCloudFrame(timeMs, blob).catch((error) => {
-            this.warnStoreOnce('Cloud recordings will last for this page session only.', error);
-          });
-        },
-        'image/jpeg',
-        0.86
-      );
-    }
-  }
-
-  pruneArchive(nowMs = Date.now()) {
-    const cutoff = nowMs - CLOUD_ARCHIVE_KEEP_MS;
-    const removed = [];
-    for (let i = this.archiveTimes.length - 1; i >= 0; i -= 1) {
-      if (this.archiveTimes[i] < cutoff) {
-        removed.push(this.archiveTimes[i]);
-        this.archiveTimes.splice(i, 1);
-      }
-    }
-    if (!removed.length) return;
-    for (const timeMs of removed) {
-      this.frameBlobs.delete(timeMs);
-      this.failedFrames.delete(timeMs);
-      const cached = this.sourceCache.get(timeMs);
-      if (cached) {
-        this.sourceCache.delete(timeMs);
-        this.closeSource(cached);
-      }
-    }
-    deleteCloudFrames(removed).catch((error) => {
-      this.warnStoreOnce('Could not remove old cloud recordings.', error);
-    });
-    this.viewSignature = '';
-  }
-
-  async blobToSource(blob) {
-    if (typeof createImageBitmap === 'function') return createImageBitmap(blob);
-    return new Promise((resolve, reject) => {
-      const url = URL.createObjectURL(blob);
-      const image = new Image();
-      image.decoding = 'async';
-      image.onload = () => {
-        URL.revokeObjectURL(url);
-        resolve(image);
-      };
-      image.onerror = () => {
-        URL.revokeObjectURL(url);
-        reject(new Error('Could not decode a recorded cloud frame'));
-      };
-      image.src = url;
-    });
-  }
-
-  async loadSource(timeMs) {
-    const cached = this.getCachedSource(timeMs);
-    if (cached) return cached;
-    const blob = this.frameBlobs.get(timeMs);
-    if (!blob) throw new Error('Recorded cloud frame is not available yet');
-    const source = await this.blobToSource(blob);
-    this.cacheSource(timeMs, source);
-    return source;
-  }
-
-  async applyFrame(timeMs, key, seq) {
-    try {
-      const source = await this.loadSource(timeMs);
-      if (seq !== this.requestSeq) return;
-      if (!this.enabled || !this.earth) {
-        if (this.requestKey === key) this.requestKey = '';
-        return;
-      }
-      const view = this.currentViewFor();
-      if (view.kind !== 'frame' || view.timeMs !== timeMs) {
-        if (this.requestKey === key) this.requestKey = '';
-        return;
-      }
-      this.earth.setClouds(source, { live: true });
-      this.appliedKey = key;
-      this.requestKey = '';
-    } catch (error) {
-      if (seq !== this.requestSeq || this.requestKey !== key) return;
-      console.warn('Could not load a recorded cloud frame.', error);
-      this.failedFrames.add(timeMs);
-      this.requestKey = '';
-      this.viewSignature = '';
-    }
-  }
-
-  // ---------- Per-frame sync ----------
+  // ---------- Live-only sync ----------
 
   sync(nowMs = Date.now()) {
-    const view = this.currentViewFor(nowMs);
+    const live = this.isLive(nowMs);
+    const view = this.computeView(live);
     const signature = this.viewKey(view);
     if (signature !== this.viewSignature) {
+      const becameLive = view.live && !this.currentView.live;
       this.viewSignature = signature;
       this.currentView = view;
       this.updateUi();
+      if (becameLive) this.refreshIfStale();
     }
     if (!this.earth) return;
-    if (!this.enabled || view.kind === 'off') {
+
+    if (view.kind === 'off') {
       this.earth.setCloudsVisible(false);
       return;
     }
     this.earth.setCloudsVisible(true);
 
-    if (view.kind === 'fallback') {
+    if (view.kind === 'fallback' || view.kind === 'loading') {
       if (this.appliedKey !== 'fallback' && this.fallbackSource) {
         this.earth.setClouds(this.fallbackSource, { live: false });
         this.appliedKey = 'fallback';
       }
       return;
     }
-    if (view.kind === 'loading') {
-      if (
-        this.appliedKey !== 'fallback' &&
-        this.fallbackSource &&
-        this.archiveTimes.length === 0 &&
-        !this.direct
-      ) {
-        this.earth.setClouds(this.fallbackSource, { live: false });
-        this.appliedKey = 'fallback';
+    if (view.kind === 'frame' || view.kind === 'direct') {
+      if (this.appliedKey !== view.key) {
+        this.earth.setClouds(this.frameSource, { live: true });
+        this.appliedKey = view.key;
       }
-      return;
-    }
-    if (view.kind === 'direct') {
-      if (this.direct && this.appliedKey !== 'direct') {
-        this.earth.setClouds(this.direct, { live: true });
-        this.appliedKey = 'direct';
-      }
-      return;
-    }
-    if (view.kind === 'missing') {
-      if (this.appliedKey !== 'missing') {
-        this.earth.setClouds(this.emptySource(), { live: true });
-        this.appliedKey = 'missing';
-        this.requestKey = '';
-        this.requestSeq += 1;
-      }
-      return;
-    }
-
-    const key = `frame:${view.timeMs}`;
-    if (this.appliedKey === key || this.requestKey === key) return;
-    this.requestKey = key;
-    this.requestSeq += 1;
-    this.applyFrame(view.timeMs, key, this.requestSeq);
-  }
-
-  // ---------- NOAA refresh / seeding ----------
-
-  seedFrames(times) {
-    const nowMs = Date.now();
-    let queued = false;
-    for (const entry of times) {
-      if (!entry || !Number.isFinite(entry.timeMs)) continue;
-      if (entry.timeMs < nowMs - CLOUD_ARCHIVE_KEEP_MS) continue;
-      if (this.hasArchiveTime(entry.timeMs) || this.seedQueued.has(entry.timeMs)) continue;
-      this.seedQueued.add(entry.timeMs);
-      this.seedQueue.push(entry);
-      queued = true;
-    }
-    if (queued && !this.seedActive) this.runSeedQueue();
-  }
-
-  async runSeedQueue() {
-    if (this.seedActive) return;
-    this.seedActive = true;
-    try {
-      while (this.seedQueue.length) {
-        const entry = this.seedQueue.shift();
-        const queuedTime = entry.timeMs;
-        if (this.hasArchiveTime(queuedTime) || queuedTime < Date.now() - CLOUD_ARCHIVE_KEEP_MS) {
-          this.seedQueued.delete(queuedTime);
-          continue;
-        }
-        try {
-          const frame = await fetchSatelliteCloudsAt(entry.time);
-          const frameTimeMs = Number.isFinite(frame.timeMs) ? frame.timeMs : queuedTime;
-          this.addFrame(frameTimeMs, frame.canvas);
-        } catch (error) {
-          console.warn(`Older satellite cloud frame ${entry.time} is unavailable.`, error);
-        } finally {
-          this.seedQueued.delete(queuedTime);
-        }
-      }
-    } finally {
-      this.seedActive = false;
     }
   }
 
-  async initArchive() {
-    try {
-      const records = await readCloudArchive();
-      for (const record of records) {
-        this.frameBlobs.set(record.timeMs, record.blob);
-        this.addArchiveTime(record.timeMs);
-      }
-    } catch (error) {
-      console.warn(
-        'Cloud archive storage is unavailable; recordings will last for this page session only.',
-        error
-      );
-    }
-    this.pruneArchive(Date.now());
-    this.viewSignature = '';
-    this.sync(Date.now());
+  refreshIfStale() {
+    if (this.refreshInFlight) return;
+    const staleAfter = this.status === 'live' ? CLOUD_REFRESH_MS : CLOUD_RETRY_MS;
+    if (Date.now() - this.lastAttemptMs >= staleAfter) this.refresh();
   }
 
   async refresh() {
     if (this.refreshInFlight) return;
     this.refreshInFlight = true;
+    this.lastAttemptMs = Date.now();
     let nextDelay = CLOUD_REFRESH_MS;
 
     try {
@@ -578,36 +296,22 @@ export class CloudLayer {
       } catch (error) {
         console.warn('NOAA cloud timestamps unavailable; requesting the latest map.', error);
       }
+      const latest = times && times.length ? times[times.length - 1] : null;
 
-      if (times && times.length) {
-        const latest = times[times.length - 1];
-        if (!this.hasArchiveTime(latest.timeMs)) {
-          const frame = await fetchSatelliteCloudsAt(latest.time);
-          const frameTimeMs = Number.isFinite(frame.timeMs) ? frame.timeMs : latest.timeMs;
-          this.addFrame(frameTimeMs, frame.canvas);
-          this.latestTimeMs = frameTimeMs;
-          this.stamp = frame.time || latest.time;
-        } else {
-          this.latestTimeMs = latest.timeMs;
-          this.stamp = latest.time;
-        }
-        this.direct = null;
+      if (latest && this.frameTimeMs === latest.timeMs && this.frameSource) {
         this.status = 'live';
-        this.seedFrames(times);
-        this.pruneArchive(Date.now());
+        this.stamp = latest.time;
       } else {
-        const frame = await fetchSatelliteCloudsAt(null);
-        if (Number.isFinite(frame.timeMs)) {
-          this.latestTimeMs = frame.timeMs;
-          this.stamp = frame.time;
-          this.direct = null;
-          this.addFrame(frame.timeMs, frame.canvas);
-        } else {
-          this.direct = frame.canvas;
-          this.stamp = null;
-        }
+        const frame = await fetchSatelliteCloudsAt(latest ? latest.time : null);
+        const timeMs = Number.isFinite(frame.timeMs) ? frame.timeMs : latest?.timeMs ?? null;
+        this.frameSource = frame.canvas;
+        this.frameTimeMs = timeMs;
+        this.stamp = frame.time || latest?.time || null;
+        this.frameKey =
+          timeMs !== null ? `frame:${timeMs}` : `direct:${(this.directSeq += 1)}`;
         this.status = 'live';
       }
+      this.lastSuccessMs = Date.now();
       this.viewSignature = '';
       this.sync(Date.now());
     } catch (error) {

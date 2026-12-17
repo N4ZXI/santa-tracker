@@ -5,8 +5,8 @@
  * The infrared image is bright where cloud tops are cold and dark over warm land and sea,
  * so it is converted into a soft cloud-density mask for the Earth shader.
  *
- * The global mosaic itself updates hourly. The app checks for new frames every 5 minutes
- * and keeps a rolling archive in the browser for look-back clouds.
+ * The global mosaic itself updates hourly. The app checks for a newer frame every 5 minutes
+ * and shows current clouds only in live view; look-back views hide cloud cover.
  */
 
 const NOAA_WMS = 'https://nowcoast.noaa.gov/geoserver/satellite/wms';
@@ -184,17 +184,4 @@ export async function fetchSatelliteCloudsAt(time = null) {
     time: time || null,
     timeMs: Number.isFinite(parsed) ? parsed : null,
   };
-}
-
-/** Load the newest cloud frame together with all timestamps NOAA currently lists. */
-export async function fetchLatestSatelliteClouds() {
-  let frames = [];
-  try {
-    frames = await fetchCloudFrameTimes();
-  } catch (error) {
-    console.warn('NOAA cloud timestamps unavailable; requesting the latest map.', error);
-  }
-  const latest = frames[frames.length - 1] || null;
-  const frame = await fetchSatelliteCloudsAt(latest ? latest.time : null);
-  return { ...frame, times: frames };
 }
