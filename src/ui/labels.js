@@ -126,7 +126,7 @@ export class LabelLayer {
     active.sort((a, b) => b.tSec - a.tSec || a.id - b.id); // newest stop gets first pick
 
     // 2. Reserve space already used by Santa and HUD panels.
-    const santaPoint = screen(santa.lonU, santa.lat);
+    const santaPoint = project(santa.lat, santa.lon);
     const occupied = this.avoidBoxes.map((b) => ({ ...b }));
     const sr = 2.1 * rem;
     if (santaPoint.x > -sr && santaPoint.x < w + sr && santaPoint.y > -sr && santaPoint.y < h + sr) {
