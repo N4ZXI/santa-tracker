@@ -386,8 +386,20 @@ el.earth.addEventListener('pointermove', (event) => {
     cam.targetLat = clamp(dragState.lat + (event.clientY - dragState.y) / pxPerDeg, -maxLat, maxLat);
     cam.lon = cam.targetLon;
     cam.lat = cam.targetLat;
+  } else if (dragState.mode === 'pinch' && pointers.size >= 2) {
+    const pair = pointerPair();
+    const dist = Math.max(1, Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y));
+    const mx = (pair[0].x + pair[1].x) / 2;
+    const my = (pair[0].y + pair[1].y) / 2;
+    cam.targetZoom = clamp(dragState.zoom * (dist / dragState.dist), MIN_ZOOM, MAX_ZOOM);
+    const pxPerDeg = (stageW / 360) * cam.targetZoom;
+    const maxLat = maxCenterLat(cam.targetZoom);
+    cam.targetLon = dragState.lon - (mx - dragState.mx) / pxPerDeg;
+    cam.targetLat = clamp(dragState.lat + (my - dragState.my) / pxPerDeg, -maxLat, maxLat);
+    cam.lon = cam.targetLon;
+    cam.lat = cam.targetLat;
   }
-  });
+});
 
 function releasePointer(event) {
   if (!pointers.has(event.pointerId)) return;
