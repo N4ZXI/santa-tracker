@@ -33,7 +33,7 @@ A modern, realistic **16:9 Santa tracker** made for a TV, projector, or big moni
 - **Golden sparkle trail** — great-circle legs from stop to stop, a glowing gold core, a dark contrast underlay, and animated four-point sparkles. The tail fades over one hour and never stays longer than that.
 - **506 stops** — a 24-hour route that touches all 50 U.S. states plus Washington, D.C., all 13 Canadian provinces and territories, all 32 Mexican states and Mexico City, and dense sweeps of South America, the Caribbean, Central America, Europe, Africa, Asia, and Oceania. It includes Greenland, wide coverage of India, China, the Middle East, and Africa, and Pacific island nations with known Christian populations.
 - **City callouts** — **107 major, well-known cities** get a highlight card. Names pop in when Santa arrives, show the local arrival time, and fade out after he leaves. A collision solver keeps tight groups readable (for example Atlanta, Valdosta, Tampa, Orlando, and Miami). Minor stops still shape the golden trail and update the HUD, but have no callout or city pin.
-- **Mission HUD** — when Santa is flying: latest delivery, next stop with countdown, estimated gifts delivered, stops visited, UTC time for the viewed moment, and your local clock. When Santa is resting: a clear resting status and next flight time.
+- **Mission HUD** — when Santa is flying: latest delivery, next stop with countdown, estimated gifts delivered, estimated houses visited, UTC time for the viewed moment, and your local clock. When Santa is resting: a clear resting status and next flight time.
 
 ## Run locally
 
