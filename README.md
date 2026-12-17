@@ -30,6 +30,7 @@ A modern, realistic **16:9 Santa tracker** made for a TV, projector, or big moni
 - **Current satellite clouds, live view only** — the cloud layer comes from the latest hourly NOAA/NESDIS GMGSI global longwave-infrared mosaic (via NOAA nowCOAST), not a fixed texture. Each frame is converted to a cloud mask, so the weather matches satellite imagery. The app checks NOAA every 5 minutes and loads a newer frame as real time moves forward. NOAA's global mosaic itself updates hourly, so cloud cover changes hourly, not every 5 minutes. Cloud cover is shown only while live; looking back with the slider or previewing another time hides it. The legend shows the actual satellite frame UTC time while live. A cloud button in the map tools turns current cloud cover on or off in live view and remembers the choice. GMGSI coverage is roughly 60°N–60°S with typical latency of 2–3 hours. If NOAA is unreachable in live view, the built-in fallback cloud layer is shown.
 - **Santa near you** — uses your time zone to pick the nearest highlighted stop. It shows that stop's local arrival date and time and a live countdown. During Christmas night after the stop has been visited, the card shows **Visited** and counts down to the next visit.
 - **Christmas countdown and launch moment** — while Santa rests, the status card counts down to 25 December, 00:00 UTC. When the viewed time is at the start of Christmas night, a short golden **Santa has launched!** banner appears.
+- **Hidden 60× demo** — click the compass star in the top-left corner to play the full Christmas trek from 25 December 00:00 UTC at 60 times normal speed. A full trek takes 24 minutes. Click the star again to cancel and return to now, or press **Go live**.
 - **Unattended big-screen mode** — add `?kiosk=1` to keep the screen awake, hide the cursor, return to live after a delay, and reload after a failure. See [Unattended big-screen mode](#unattended-big-screen-mode).
 - **Day/night terminator** — calculated from the sun's position for the viewed UTC timestamp, with a warm twilight band and a twilight-to-night blend.
 - **SUN marker** — a small golden sun icon and label at the subsolar point (high noon).
@@ -69,6 +70,7 @@ The production site is plain static files in `dist/` and can be hosted anywhere.
 | --- | --- |
 | Look back up to 24 hours | Click or drag the slim bottom slider to the left; far right is now |
 | Return to live now | Gold **Go live** button, or `L` |
+| Start or cancel the 60× demo | Click the compass star in the top-left corner |
 | Jump to 24 hours ago | `Home` (in a date preview, jumps 24 hours before the preview moment) |
 | Step time | `←` / `→` = 5 minutes, `Shift` + arrows = 30 minutes |
 | See a highlighted stop on the timeline | Hover a city tick |
@@ -136,6 +138,7 @@ Example: `/?kiosk=1` or `/?kiosk=1&kioskReturn=45`.
 - **Christmas gate** checks whether the viewed timestamp falls on 25 December in UTC. Only then are Santa's position, trail, sparkles, and callouts drawn. The route position uses the UTC time of day, so the same 24-hour route runs once during Christmas night.
 - **Date preview** (`?date=YYYY-MM-DD`) anchors the 24-hour window at the preview moment instead of the real clock. Dragging the slider then looks back 24 hours from that preview moment. **Go live** leaves preview mode and returns to the real clock.
 - **Go live** resets the simulated time to now, puts the slider at the far right, and hides the button again.
+- **60× demo** starts at 25 December 00:00 UTC and advances the viewed time 60 seconds for every real second. It cancels when you click the compass star again, press **Go live**, move the slider, or step the time with the keyboard. When the 24-hour trek ends, the page returns to now.
 - **Callouts** stay for 20 minutes of simulated time so dense clusters remain readable, then fade out.
 
 ## Route data and year-2000 basis
@@ -178,6 +181,7 @@ src/lib/countdown.js          countdown text helpers
 src/lib/local-guide.js        nearest highlighted stop and local arrival plan
 src/lib/launch-moment.js      short launch banner at the start of Christmas night
 src/lib/kiosk-mode.js         wake lock, hidden cursor, return to live, failure reload
+src/lib/demo-trek.js          60x demo transport for the Christmas trek
 src/lib/geo.js                spherical math and map projection
 src/map/earth.js              WebGL Earth shader
 src/map/overlay.js            borders, trail, sparkles, SUN marker, ring pulses, Santa glow
