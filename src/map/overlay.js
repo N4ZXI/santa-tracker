@@ -175,7 +175,8 @@ export class OverlayRenderer {
         if (f > fEnd + 1e-6) break;
         const age = ageOfSegment - f * seg.dur;
         const recent = age < RECENT_TRAIL_SECONDS;
-        const count = recent ? 6 : 3;
+        if (!recent && k % 2 === 1) continue;
+        const count = recent ? 5 : 2;
 
         const geo = pointAlongSegment(seg, f);
         const base = proj.screen(geo.lonU, geo.lat);

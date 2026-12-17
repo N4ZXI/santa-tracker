@@ -108,7 +108,6 @@ let earth = null;
 let overlay = null;
 let labels = null;
 let elapsedReal = 0;
-let lastPassed = -1;
 let lastComplete = null;
 let lastRealClockPaint = -1;
 let lastPctText = '';
@@ -227,23 +226,23 @@ if (session.liveAvailable && (params.get('live') === '1' || !hasDemoParams)) {
 function buildTicks() {
   const fragment = document.createDocumentFragment();
   route.cities.forEach((city, index) => {
+    const isLast = index === route.cities.length - 1;
+    if (!city.highlight && index !== 0 && !isLast) return;
     const tick = document.createElement('span');
-    const major = index === 0 || index === route.cities.length - 1 || index % 5 === 0;
-    tick.className = 'tick' + (major ? ' is-major' : '') + (index === route.cities.length - 1 ? ' is-end' : '');
+    tick.className = 'tick is-major' + (isLast ? ' is-end' : '');
     tick.style.left = `${(city.tSec / DAY_SECONDS) * 100}%`;
+    tick.dataset.t = String(city.tSec);
     fragment.appendChild(tick);
   });
   el.trackTicks.replaceChildren(fragment);
-  lastPassed = -1;
 }
 
-function updateTicks(passedCount) {
-  if (passedCount === lastPassed) return;
+function updateTicks(t) {
   const ticks = el.trackTicks.children;
   for (let i = 0; i < ticks.length; i += 1) {
-    ticks[i].classList.toggle('is-passed', i < passedCount);
+    const tickT = Number(ticks[i].dataset.t);
+    ticks[i].classList.toggle('is-passed', tickT <= t + 1e-6);
   }
-  lastPassed = passedCount;
 }
 
 // ---------- Camera ----------
@@ -615,7 +614,7 @@ function updateHud(santa) {
     el.trackWrap.setAttribute('aria-valuetext', `${clock} UTC, ${state.live ? 'live' : 'simulation'}`);
   }
 
-  updateTicks(santa.passedCount);
+  updateTicks(t);
 
   const current = route.cities[santa.lastCityIndex];
   setText(el.latestMicro, `Latest delivery · ${current.region}`);
