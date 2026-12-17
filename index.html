@@ -92,6 +92,10 @@
                 <span class="next-dot" id="next-dot" hidden>·</span>
                 <span class="next-eta" id="next-eta" hidden></span>
               </div>
+              <div class="countdown" id="countdown" hidden>
+                <span class="countdown-k">Lift-off in</span>
+                <span class="countdown-v" id="countdown-v">00 d 00 h 00 min 00 s</span>
+              </div>
             </div>
             <div class="stats-row">
               <div class="stat">
@@ -105,6 +109,21 @@
             </div>
             <div class="route-bar" aria-hidden="true"><i id="route-fill"></i></div>
           </section>
+
+          <aside class="local-card glass" id="local-card" aria-label="Santa near you">
+            <div class="local-head">
+              <span class="eyebrow">Santa near you</span>
+              <span class="local-tag" id="local-tag">Next local stop</span>
+            </div>
+            <div class="local-place">
+              <strong id="local-city">—</strong>
+              <span id="local-region">—</span>
+            </div>
+            <div class="local-meta">
+              <span class="local-arrival" id="local-arrival">—</span>
+              <span class="local-eta" id="local-eta">—</span>
+            </div>
+          </aside>
 
           <aside class="map-tools" id="map-tools" aria-label="Map controls">
             <button class="tool-btn glass" id="btn-zoom-in" type="button" title="Zoom in" aria-label="Zoom in">
@@ -146,6 +165,14 @@
             <div>
               <strong>Delivery complete</strong>
               <span>Santa is home for Christmas. Merry Christmas!</span>
+            </div>
+          </div>
+
+          <div class="launch-banner glass" id="launch-banner" hidden aria-live="polite">
+            <span class="launch-star" aria-hidden="true">✦</span>
+            <div>
+              <strong>Santa has launched!</strong>
+              <span>The Christmas flight has begun · 25 Dec 00:00 UTC</span>
             </div>
           </div>
 
