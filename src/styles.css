@@ -316,6 +316,7 @@ button:focus-visible,
   filter: brightness(1.06);
 }
 
+
 .clock-panel {
   display: flex;
   align-items: center;
@@ -391,7 +392,7 @@ button:focus-visible,
 .status-card {
   position: absolute;
   left: 2.65rem;
-  bottom: 9.35rem;
+  bottom: 8.0rem;
   width: 23.4rem;
   padding: 1.12rem 1.25rem 1.1rem;
   border-radius: 1.25rem;
@@ -438,6 +439,18 @@ button:focus-visible,
 .status-card.is-complete .status-pill i {
   background: var(--live);
   box-shadow: 0 0 0.6rem rgba(95, 227, 164, 0.95);
+}
+
+.status-card.is-off .status-pill {
+  background: rgba(150, 166, 190, 0.1);
+  border-color: rgba(150, 166, 190, 0.24);
+  color: #c3cfe1;
+}
+
+.status-card.is-off .status-pill i {
+  background: var(--muted);
+  box-shadow: none;
+  animation: none;
 }
 
 .status-now {
@@ -587,6 +600,12 @@ button:focus-visible,
   transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
 }
 
+.tool-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+  transform: none;
+}
+
 .tool-btn svg {
   width: 1.18rem;
   height: 1.18rem;
@@ -667,12 +686,11 @@ button:focus-visible,
   left: 2.65rem;
   right: 2.65rem;
   bottom: 1.55rem;
-  height: 6.65rem;
+  height: 5.15rem;
   display: flex;
   align-items: center;
-  gap: 1.4rem;
-  padding: 0.95rem 1.35rem;
-  border-radius: 1.4rem;
+  padding: 0.78rem 1.45rem 0.7rem;
+  border-radius: 1.25rem;
 }
 
 .transport {
@@ -762,7 +780,7 @@ button:focus-visible,
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 0.5rem;
+  gap: 0.34rem;
 }
 
 .timeline-top {
@@ -782,7 +800,7 @@ button:focus-visible,
 .sim-clock {
   font-family: var(--mono);
   font-weight: 500;
-  font-size: 1.48rem;
+  font-size: 1.32rem;
   line-height: 1;
   letter-spacing: 0.01em;
   color: #fbf7ec;
@@ -827,7 +845,7 @@ button:focus-visible,
 
 .track-wrap {
   position: relative;
-  height: 1.65rem;
+  height: 1.45rem;
   cursor: pointer;
   touch-action: none;
   border-radius: 0.5rem;
@@ -838,10 +856,10 @@ button:focus-visible,
   left: 0;
   right: 0;
   top: 50%;
-  height: 0.3rem;
+  height: 0.24rem;
   transform: translateY(-50%);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.11);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
@@ -850,11 +868,11 @@ button:focus-visible,
   left: 0;
   top: 50%;
   width: 0%;
-  height: 0.3rem;
+  height: 0.24rem;
   transform: translateY(-50%);
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(201, 143, 54, 0.5), #f0bd5d 55%, #ffeab4);
-  box-shadow: 0 0 0.8rem rgba(243, 196, 99, 0.45);
+  background: linear-gradient(90deg, rgba(201, 143, 54, 0.16), rgba(232, 183, 90, 0.5));
+  box-shadow: none;
   pointer-events: none;
 }
 
@@ -867,45 +885,45 @@ button:focus-visible,
 .tick {
   position: absolute;
   top: 50%;
-  width: 0.13rem;
-  height: 0.42rem;
+  width: 0.12rem;
+  height: 0.34rem;
   border-radius: 999px;
   transform: translate(-50%, -50%);
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.18);
 }
 
 .tick.is-passed {
-  background: rgba(255, 228, 166, 0.85);
+  background: rgba(255, 228, 166, 0.55);
 }
 
 .tick.is-major {
-  height: 0.62rem;
-  background: rgba(255, 236, 190, 0.6);
+  height: 0.48rem;
+  background: rgba(255, 236, 190, 0.38);
 }
 
 .tick.is-passed.is-major {
-  background: #fff1c9;
+  background: rgba(255, 241, 201, 0.65);
 }
 
 .tick.is-end {
-  height: 0.8rem;
-  background: var(--gold);
-  box-shadow: 0 0 0.5rem rgba(243, 196, 99, 0.7);
+  height: 0.6rem;
+  background: rgba(243, 196, 99, 0.8);
+  box-shadow: none;
 }
 
 .track-thumb {
   position: absolute;
   left: 0%;
   top: 50%;
-  width: 1.05rem;
-  height: 1.05rem;
+  width: 0.88rem;
+  height: 0.88rem;
   border-radius: 50%;
   transform: translate(-50%, -50%);
   background: radial-gradient(circle at 36% 32%, #fff6dc 0 18%, #f6c96a 46%, #c88b31 100%);
-  border: 0.14rem solid rgba(9, 16, 30, 0.95);
+  border: 0.12rem solid rgba(9, 16, 30, 0.95);
   box-shadow:
-    0 0 0 0.16rem rgba(255, 225, 162, 0.38),
-    0 0 1.15rem rgba(255, 196, 96, 0.85);
+    0 0 0 0.12rem rgba(255, 225, 162, 0.25),
+    0 0 0.55rem rgba(255, 196, 96, 0.55);
   pointer-events: none;
   z-index: 3;
 }
@@ -931,6 +949,18 @@ button:focus-visible,
 .track-tip b {
   color: var(--gold-hi);
   font-weight: 500;
+}
+
+.timeline-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -0.12rem;
+  font-size: 0.5rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+  pointer-events: none;
 }
 
 .speed-block {
@@ -986,6 +1016,7 @@ button:focus-visible,
   border-color: rgba(255, 240, 204, 0.85);
   box-shadow: 0 0.3rem 1rem rgba(243, 196, 99, 0.28);
 }
+
 
 /* ---------- Finale ---------- */
 
@@ -1134,6 +1165,10 @@ button:focus-visible,
   height: 0;
   z-index: 60;
   will-change: transform;
+}
+
+.santa-marker.is-hidden {
+  display: none;
 }
 
 .santa-halo {
