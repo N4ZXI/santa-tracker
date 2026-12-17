@@ -2,6 +2,8 @@
 
 A modern, realistic **16:9 Santa tracker** made for a TV, projector, or big monitor. It follows Santa's sleigh west around the world on Christmas Day with a satellite-style Earth, a live day/night terminator, warm city lights, and a golden sparkle trail.
 
+**Live site:** <https://n4zxi.github.io/santa-tracker/>
+
 > **Entertainment only.** This is a fictional simulation, not a real tracking service. It is not affiliated with NORAD, U.S. Northern Command, Google, or any other tracker. The route, arrival times, gift counter, and local-time schedule are invented for fun.
 
 ## What is in the app
