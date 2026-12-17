@@ -22,6 +22,7 @@ export class LabelLayer {
 
     if (typeof document !== 'undefined') {
       for (const city of route.cities) {
+        if (!city.highlight) continue;
         const el = document.createElement('div');
         el.className = `city-label${city.special ? ' is-special' : ''}`;
         el.dataset.city = String(city.id);
@@ -102,10 +103,10 @@ export class LabelLayer {
   update({ t, windowSec, project, screen, santa, heading }) {
     const { w, h, rem, route } = this;
 
-    // 1. Which cities are in their callout window?
+    // 1. Which highlighted cities are in their callout window?
     const active = [];
     for (const city of route.cities) {
-      if (t + 1e-6 >= city.tSec && t < city.tSec + windowSec) active.push(city);
+      if (city.highlight && t + 1e-6 >= city.tSec && t < city.tSec + windowSec) active.push(city);
     }
     active.sort((a, b) => b.tSec - a.tSec || a.id - b.id); // newest stop gets first pick
 
