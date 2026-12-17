@@ -4,6 +4,7 @@ import { clamp, lonDelta, slerpLatLon } from './geo.js';
 export const DAY_SECONDS = 86400;
 export const DAY_MS = DAY_SECONDS * 1000;
 export const TOTAL_GIFTS = 2450000000;
+export const TOTAL_HOUSES = 1000000000; // Entertainment estimate of homes visited worldwide.
 export const TRAIL_SAMPLES = 20;
 export const RECENT_TRAIL_SECONDS = 60 * 60; // The golden tail fades out after one hour.
 
