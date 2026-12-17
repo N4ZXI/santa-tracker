@@ -25,6 +25,7 @@ import { formatCountdown } from './lib/countdown.js';
 import { KioskMode } from './lib/kiosk-mode.js';
 import { LaunchMoment } from './lib/launch-moment.js';
 import { LocalGuide } from './lib/local-guide.js';
+import { DemoTrek } from './lib/demo-trek.js';
 
 const FIT_ZOOM = 1.0; // Whole world fits a 16:9 stage at this zoom.
 const MIN_ZOOM = 1.0;
@@ -42,6 +43,7 @@ const el = {
   fx: $('fx-canvas'),
   labelLayer: $('label-layer'),
   brandSub: $('brand-sub'),
+  btnDemo: $('btn-demo'),
   cloudSource: $('cloud-source'),
   cloudLegend: $('cloud-legend'),
   liveBtn: $('live-btn'),
@@ -127,6 +129,7 @@ let labels = null;
 let localGuide = null;
 let launchMoment = null;
 let kiosk = null;
+const demoTrek = new DemoTrek();
 let elapsedReal = 0;
 let lastStatusKey = '';
 let lastRealClockPaint = -1;
@@ -225,22 +228,65 @@ if (params.get('live') !== '1' && dateParam !== null) {
 // ---------- Mode / transport sync ----------
 
 function syncMode() {
+  const demo = demoTrek.active;
   const preview = state.previewEndMs !== null;
   el.modeBadge.classList.toggle('is-live', state.live);
   setText(
     el.modeText,
-    preview
-      ? 'Preview · Christmas night'
-      : state.live
-        ? 'Live · real daylight'
-        : 'Looking back · last 24 hours'
+    demo
+      ? `Demo · ${demoTrek.speed}× Santa trek`
+      : preview
+        ? 'Preview · Christmas night'
+        : state.live
+          ? 'Live · real daylight'
+          : 'Looking back · last 24 hours'
   );
-  el.modeBadge.title = preview
-    ? 'Preview of Christmas night. Press Go live to return to now.'
-    : state.live
-      ? 'Live view: the terminator follows the real UTC clock. Entertainment only.'
-      : 'Looking back at the last 24 hours. Press Go live to return to now.';
+  el.modeBadge.title = demo
+    ? 'Demo view: the Christmas flight runs 60 times faster. Click the compass star again to return to now.'
+    : preview
+      ? 'Preview of Christmas night. Press Go live to return to now.'
+      : state.live
+        ? 'Live view: the terminator follows the real UTC clock. Entertainment only.'
+        : 'Looking back at the last 24 hours. Press Go live to return to now.';
   el.liveBtn.hidden = state.live;
+}
+
+function syncDemoButton() {
+  const active = demoTrek.active;
+  el.btnDemo.classList.toggle('is-active', active);
+  el.btnDemo.setAttribute('aria-pressed', String(active));
+  el.btnDemo.setAttribute(
+    'aria-label',
+    active ? 'Cancel 60× Santa trek demo and return to now' : 'Start 60× Santa trek demo'
+  );
+}
+
+function cancelDemo() {
+  if (!demoTrek.active) return false;
+  demoTrek.stop();
+  syncDemoButton();
+  return true;
+}
+
+function startDemo() {
+  const now = Date.now();
+  const startMs = nextChristmasStart(now);
+  state.live = false;
+  state.previewEndMs = null;
+  state.scrubbing = false;
+  state.simMs = startMs;
+  demoTrek.start(startMs, now);
+  syncDemoButton();
+  syncMode();
+  syncTransport();
+}
+
+function toggleDemo() {
+  if (cancelDemo()) {
+    enterLive();
+  } else {
+    startDemo();
+  }
 }
 
 function syncTransport() {
@@ -256,6 +302,7 @@ function syncTransport() {
 }
 
 function enterLive() {
+  cancelDemo();
   state.live = true;
   state.previewEndMs = null;
   state.scrubbing = false;
@@ -266,7 +313,11 @@ function enterLive() {
 }
 
 function exitLive() {
-  if (!state.live) return;
+  cancelDemo();
+  if (!state.live) {
+    syncMode();
+    return;
+  }
   state.simMs = Date.now();
   state.live = false;
   state.previewEndMs = null;
@@ -480,6 +531,7 @@ el.btnFollow.addEventListener('click', () => setFollow(!state.camera.follow));
 // ---------- Live button ----------
 
 el.liveBtn.addEventListener('click', () => enterLive());
+el.btnDemo.addEventListener('click', toggleDemo);
 
 // ---------- Timeline scrub + hover tooltip ----------
 
@@ -521,7 +573,8 @@ el.trackWrap.addEventListener('pointerdown', (event) => {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   event.preventDefault();
   scrub.active = true;
-  if (state.live) {
+  const wasDemo = cancelDemo();
+  if (state.live || wasDemo) {
     state.live = false;
     state.previewEndMs = null;
     syncMode();
@@ -586,6 +639,7 @@ document.addEventListener('fullscreenchange', () => {
 
 window.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    if (cancelDemo()) syncMode();
     if (state.live) {
       state.simMs = Date.now();
       state.live = false;
@@ -607,6 +661,7 @@ window.addEventListener('keydown', (event) => {
     }
     event.preventDefault();
   } else if (event.key === 'Home') {
+    if (cancelDemo()) syncMode();
     if (state.live) {
       state.live = false;
       state.previewEndMs = null;
@@ -683,8 +738,9 @@ function updateHud(santa, simMs, anchorMs, routeSec, santaActive) {
   }
 
   const hoursAgo = Math.max(0, (anchorMs - simMs) / 3600000);
-  const note =
-    state.previewEndMs !== null
+  const note = demoTrek.active
+    ? `Demo · ${demoTrek.speed}× · ${fmtUtcDate.format(new Date(simMs)).toUpperCase()}`
+    : state.previewEndMs !== null
       ? `Preview · ${fmtUtcDate.format(new Date(simMs)).toUpperCase()}`
       : state.live
         ? 'Now · Live'
@@ -861,9 +917,21 @@ function frame(timestamp) {
   frame.last = timestamp;
   elapsedReal += dt;
 
-  // Live follows the real clock; looking back holds the chosen past moment.
+  // Demo plays the Christmas route at 60x; live follows the real clock.
   const nowMs = Date.now();
-  if (state.live) state.simMs = nowMs;
+  const demoSample = demoTrek.sample(nowMs);
+  if (demoSample.active) {
+    if (demoSample.done) {
+      demoTrek.stop();
+      syncDemoButton();
+      enterLive();
+    } else {
+      state.live = false;
+      state.simMs = demoSample.ms;
+    }
+  } else if (state.live) {
+    state.simMs = nowMs;
+  }
   const anchorMs = currentAnchorMs(nowMs);
   const simMs = state.live ? nowMs : state.simMs;
   const routeSec = utcSecondsOfDay(simMs);
@@ -1019,6 +1087,8 @@ async function boot() {
     getLocalState: () => localGuide?.getState() ?? {},
     getKioskState: () => kiosk?.getState() ?? {},
     getLaunchState: () => launchMoment?.getState() ?? {},
+    toggleDemo,
+    getDemoState: () => demoTrek.getState(),
   };
 
   // Fetch the latest satellite clouds without delaying startup.
