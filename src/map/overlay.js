@@ -160,10 +160,16 @@ export class OverlayRenderer {
     const { ctx } = this;
     const tracePath = () => {
       ctx.beginPath();
+      const jumpLimit = proj.width / 2;
+      let prevX = null;
       for (let i = 0; i < points.length; i += 1) {
-        const p = proj.screen(points[i].lonU, points[i].lat);
-        if (i === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
+        const p = proj.project(points[i].lat, points[i].lonU);
+        if (i === 0 || (prevX !== null && Math.abs(p.x - prevX) > jumpLimit)) {
+          ctx.moveTo(p.x, p.y);
+        } else {
+          ctx.lineTo(p.x, p.y);
+        }
+        prevX = p.x;
       }
     };
 
@@ -239,7 +245,7 @@ export class OverlayRenderer {
         const count = 4;
 
         const geo = pointAlongSegment(seg, f);
-        const base = proj.screen(geo.lonU, geo.lat);
+        const base = proj.project(geo.lat, geo.lonU);
 
         for (let j = 0; j < count; j += 1) {
           const seed = seg.index * 97.13 + k * 13.7 + j * 7.31 + 1.7;
@@ -420,7 +426,7 @@ export class OverlayRenderer {
       const seed = i * 11.7 + 3.1;
       const period = 1.9 + hash(seed) * 2.0;
       const phase = ((realTime + hash(seed + 1) * period) / period) % 1;
-      const angle = hash(seed + 2) * TAU;
+      const angle = hash(TAG) * TAU;
       const drift = (7 + phase * 38) * u;
       const ex = x + Math.cos(angle) * drift + Math.sin(realTime * 1.3 + i) * 3 * u;
       const ey = y + Math.sin(angle) * drift * 0.72 - phase * 12 * u;
