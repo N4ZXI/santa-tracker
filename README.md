@@ -28,7 +28,6 @@ A modern, realistic **16:9 Santa tracker** made for a TV, projector, or big moni
 - **16:9 stage** that scales to any screen and letterboxes cleanly on other shapes. Fullscreen button included.
 - **Realistic Earth** — NASA Blue Marble satellite imagery, current clouds, ocean sun glint, and soft country borders. Base imagery is prepared locally at build time; there is no map API key.
 - **Current satellite clouds, live view only** — the cloud layer comes from the latest hourly NOAA/NESDIS GMGSI global longwave-infrared mosaic (via NOAA nowCOAST), not a fixed texture. Each frame is converted to a cloud mask, so the weather matches satellite imagery. The app checks NOAA every 5 minutes and loads a newer frame as real time moves forward. NOAA's global mosaic itself updates hourly, so cloud cover changes hourly, not every 5 minutes. Cloud cover is shown only while live; looking back with the slider or previewing another time hides it. The legend shows the actual satellite frame UTC time while live. A cloud button in the map tools turns current cloud cover on or off in live view and remembers the choice. GMGSI coverage is roughly 60°N–60°S with typical latency of 2–3 hours. If NOAA is unreachable in live view, the built-in fallback cloud layer is shown.
-- **Santa near you** — uses your time zone to pick the nearest highlighted stop. It shows that stop's local arrival date and time and a live countdown. During Christmas night after the stop has been visited, the card shows **Visited** and counts down to the next visit.
 - **Christmas countdown and launch moment** — while Santa rests, the status card counts down to 25 December, 00:00 UTC. When the viewed time is at the start of Christmas night, a short golden **Santa has launched!** banner appears.
 - **Hidden 60× demo** — click the compass star in the top-left corner to play the full Christmas trek from 25 December 00:00 UTC at 60 times normal speed. A full trek takes 24 minutes. Click the star again to cancel and return to now, or press **Go live**.
 - **Unattended big-screen mode** — add `?kiosk=1` to keep the screen awake, hide the cursor, return to live after a delay, and reload after a failure. See [Unattended big-screen mode](#unattended-big-screen-mode).
@@ -106,6 +105,7 @@ Examples:
 - `/?date=2026-12-25&t=16:42&zoom=2.2` — preview Kochi and southern India
 - `/?date=2026-12-25&t=17:41&zoom=1.8` — preview Tehran and the Middle East
 - `/?date=2026-12-25&t=01:14&zoom=2` — preview Nuuk, Greenland
+- `/?date=2026-12-25&t=22:32` — preview Cape Town and South Africa
 - `/?t=05:55&zoom=1.6` — look back to Miami and Havana if that time is within the last 24 hours; on other dates Santa is resting
 - `/?kiosk=1` — unattended big-screen mode with the screen kept awake and the cursor hidden
 - `/?date=2026-12-25&t=00:00` — preview the start of Christmas night and see the launch banner
@@ -133,7 +133,7 @@ Example: `/?kiosk=1` or `/?kiosk=1&kioskReturn=45`.
 
 - **Time zone centering** uses `Intl.DateTimeFormat().resolvedOptions().timeZone` and the time zone's current UTC offset. For example, `America/New_York` in December is UTC-5, so the map centers at longitude -75°; `Asia/Kolkata` is UTC+5:30, so it centers at 82.5°E. The home view keeps the whole world in frame.
 - **Live mode** sets the simulated time to the real `Date.now()`. The sun position (declination and subsolar longitude) is calculated from that real timestamp each frame, so the day/night terminator and SUN marker are actual for the current moment.
-- **Local card and countdown** use the viewed UTC moment. In live mode they move forward with the real clock; in preview or look-back they show that moment. The launch banner appears only near the start of 25 December UTC.
+- **Countdown** uses the viewed UTC moment. In live mode it moves forward with the real clock; in preview or look-back it shows that moment. The launch banner appears only near the start of 25 December UTC.
 - **Slider window** is a rolling 24 hours ending at now. Position `100%` (far right) is live now; position `0%` is 24 hours ago. Dragging the slider sets the simulated timestamp to that past moment, and the terminator and SUN marker update to the actual sun position for that timestamp.
 - **Christmas gate** checks whether the viewed timestamp falls on 25 December in UTC. Only then are Santa's position, trail, sparkles, and callouts drawn. The route position uses the UTC time of day, so the same 24-hour route runs once during Christmas night.
 - **Date preview** (`?date=YYYY-MM-DD`) anchors the 24-hour window at the preview moment instead of the real clock. Dragging the slider then looks back 24 hours from that preview moment. **Go live** leaves preview mode and returns to the real clock.
@@ -178,7 +178,6 @@ src/lib/astro.js              solar position for the terminator and SUN marker
 src/lib/satellite-clouds.js   NOAA GMGSI satellite cloud fetch and cloud-mask conversion
 src/lib/cloud-layer.js        live cloud refresh, live-only visibility, cloud toggle
 src/lib/countdown.js          countdown text helpers
-src/lib/local-guide.js        nearest highlighted stop and local arrival plan
 src/lib/launch-moment.js      short launch banner at the start of Christmas night
 src/lib/kiosk-mode.js         wake lock, hidden cursor, return to live, failure reload
 src/lib/demo-trek.js          60x demo transport for the Christmas trek
