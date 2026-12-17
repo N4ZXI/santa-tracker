@@ -27,6 +27,7 @@ uniform float uSubLon;
 uniform float uTime;
 uniform float uCloudShift;
 uniform float uCloudSat;
+uniform float uCloudsOn;
 uniform float uLightGain;
 
 const float PI = 3.141592653589793;
@@ -62,6 +63,7 @@ void main() {
   // --- Clouds: live satellite mask, or slowly drifting fallback ---
   float cloud = texture2D(uClouds, vec2(fract(uv.x + uCloudShift), uv.y)).r;
   cloud = mix(smoothstep(0.05, 0.90, cloud), cloud, uCloudSat);
+  cloud *= uCloudsOn;
 
   // --- Sun glint on water ---
   float water = texture2D(uWater, uv).r;
@@ -200,6 +202,7 @@ export class EarthRenderer {
       'uTime',
       'uCloudShift',
       'uCloudSat',
+      'uCloudsOn',
       'uLightGain',
     ]) {
       this.uniforms[name] = gl.getUniformLocation(this.program, name);
@@ -221,6 +224,7 @@ export class EarthRenderer {
     const cloudsTex = createTexture(gl, images.clouds);
     this.cloudsTex = cloudsTex;
     this.cloudsLive = false;
+    this.cloudsVisible = true;
     const waterTex = createTexture(gl, images.water);
 
     const units = [
@@ -262,6 +266,11 @@ export class EarthRenderer {
     this.cloudsLive = live;
   }
 
+  /** Show or hide the cloud layer without discarding the loaded texture. */
+  setCloudsVisible(visible) {
+    this.cloudsVisible = Boolean(visible);
+  }
+
   render({ camera, sun, timeSec }) {
     const { gl, uniforms } = this;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -278,6 +287,7 @@ export class EarthRenderer {
     gl.uniform1f(uniforms.uTime, timeSec);
     gl.uniform1f(uniforms.uCloudShift, this.cloudsLive ? 0 : timeSec * 0.00055);
     gl.uniform1f(uniforms.uCloudSat, this.cloudsLive ? 1 : 0);
+    gl.uniform1f(uniforms.uCloudsOn, this.cloudsVisible ? 1 : 0);
     // Zoomed-in city clusters stay granular instead of blowing out to white.
     gl.uniform1f(uniforms.uLightGain, clamp(1.0 - Math.max(0, camera.zoom - 1.5) * 0.16, 0.55, 1.0));
 

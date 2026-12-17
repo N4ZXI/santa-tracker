@@ -4,6 +4,9 @@
  * NOAA nowCOAST serves an hourly 2048x1024 world mosaic through a CORS-enabled WMS.
  * The infrared image is bright where cloud tops are cold and dark over warm land and sea,
  * so it is converted into a soft cloud-density mask for the Earth shader.
+ *
+ * The global mosaic itself updates hourly. The app checks for new frames every 5 minutes
+ * and keeps a rolling archive in the browser for look-back clouds.
  */
 
 const NOAA_WMS = 'https://nowcoast.noaa.gov/geoserver/satellite/wms';
@@ -34,8 +37,7 @@ function withTimeout(promise, ms, message) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** Read the newest available frame timestamp from the WMS capabilities. */
-export async function fetchLatestCloudTime() {
+async function readCloudFrameTimes() {
   const response = await fetch(CAPABILITIES_URL, { cache: 'no-store' });
   if (!response.ok) throw new Error(`NOAA capabilities HTTP ${response.status}`);
   const xml = await response.text();
@@ -46,19 +48,34 @@ export async function fetchLatestCloudTime() {
     const name = node.getElementsByTagName('Name')[0];
     return name && name.textContent.trim() === CLOUD_LAYER;
   });
-  if (!layer) return null;
+  if (!layer) return [];
 
   const dimension = [...layer.getElementsByTagName('Dimension')].find(
     (node) => (node.getAttribute('name') || '').toLowerCase() === 'time'
   );
-  if (!dimension) return null;
+  if (!dimension) return [];
 
-  const listed = dimension.textContent
+  const values = dimension.textContent
     .split(',')
     .map((value) => value.trim())
-    .filter(Boolean)
-    .pop();
-  return (dimension.getAttribute('default') || listed || '').trim() || null;
+    .filter(Boolean);
+  const fallback = (dimension.getAttribute('default') || '').trim();
+  if (fallback) values.push(fallback);
+
+  const seen = new Set();
+  const frames = [];
+  for (const value of values) {
+    const timeMs = Date.parse(value);
+    if (!Number.isFinite(timeMs) || seen.has(timeMs)) continue;
+    seen.add(timeMs);
+    frames.push({ time: value, timeMs });
+  }
+  return frames.sort((a, b) => a.timeMs - b.timeMs);
+}
+
+/** Read the available WMS frame timestamps, oldest first. */
+export function fetchCloudFrameTimes() {
+  return withTimeout(readCloudFrameTimes(), CAPABILITIES_TIMEOUT_MS, 'NOAA capabilities timed out');
 }
 
 function cloudMapUrl(time) {
@@ -157,26 +174,27 @@ export function buildCloudMaskCanvas(image) {
   return canvas;
 }
 
-/** Fetch and prepare the latest live satellite cloud mask. */
-export async function fetchLatestSatelliteClouds() {
-  let time = null;
-  try {
-    time = await withTimeout(
-      fetchLatestCloudTime(),
-      CAPABILITIES_TIMEOUT_MS,
-      'NOAA capabilities timed out'
-    );
-  } catch (error) {
-    // Without a timestamp, GetMap still returns the newest frame.
-    console.warn('NOAA cloud timestamps unavailable; requesting the latest map.', error);
-  }
-
+/** Fetch and prepare the cloud mask for one WMS time, or the latest frame when time is null. */
+export async function fetchSatelliteCloudsAt(time = null) {
   const image = await loadCorsImage(cloudMapUrl(time));
   const canvas = buildCloudMaskCanvas(image);
   const parsed = time ? Date.parse(time) : NaN;
   return {
     canvas,
-    time,
+    time: time || null,
     timeMs: Number.isFinite(parsed) ? parsed : null,
   };
+}
+
+/** Load the newest cloud frame together with all timestamps NOAA currently lists. */
+export async function fetchLatestSatelliteClouds() {
+  let frames = [];
+  try {
+    frames = await fetchCloudFrameTimes();
+  } catch (error) {
+    console.warn('NOAA cloud timestamps unavailable; requesting the latest map.', error);
+  }
+  const latest = frames[frames.length - 1] || null;
+  const frame = await fetchSatelliteCloudsAt(latest ? latest.time : null);
+  return { ...frame, times: frames };
 }
