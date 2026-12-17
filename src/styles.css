@@ -670,6 +670,13 @@ button:focus-visible,
   border: 1px solid rgba(160, 190, 230, 0.28);
 }
 
+.swatch-clouds {
+  background:
+    radial-gradient(ellipse at 34% 52%, rgba(255, 255, 255, 0.96) 0 30%, transparent 64%),
+    radial-gradient(ellipse at 68% 42%, rgba(233, 241, 252, 0.92) 0 28%, transparent 62%),
+    linear-gradient(90deg, rgba(138, 160, 190, 0.28), rgba(214, 225, 242, 0.58));
+}
+
 .swatch-lights {
   background:
     radial-gradient(circle at 22% 50%, #ffe2a0 0 0.14rem, transparent 0.17rem),
