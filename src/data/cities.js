@@ -1,13 +1,12 @@
 import { STOPS_A } from './route-stops-a.js';
 import { STOPS_B } from './route-stops-b.js';
 
-// Combined 507-stop 50-hour Christmas Day route.
+// Combined 507-stop 26-hour Christmas Day route.
 // Stop tuple format: [name, region, latitude, longitude, time, IANA time zone, highlight, admin].
-// The route sweeps west through the time zones. Each stop is timed on 25 December in its own
-// local time, from 00:00 in UTC+14 (Kiritimati) to 24:00 in UTC-12 at the North Pole finish.
+// The route sweeps west one time zone per hour. Each stop is timed just after 00:00 local
+// time on 25 December, from UTC+14 (Kiritimati) to UTC-12 at the North Pole finish.
 
-const ROUTE_HOURS = 50;
-const OFFSET_SPAN_HOURS = 26; // UTC+14 through UTC-12.
+const ROUTE_HOURS = 26;
 const ROUTE_REFERENCE_MS = Date.UTC(2026, 11, 25, 12); // Midday on 25 December, for time-zone offsets.
 const MINUTE_MS = 60000;
 
@@ -47,7 +46,7 @@ const KIRITIMATI = [
 ];
 
 function buildSchedule(rawStops) {
-  // The North Pole is the finish marker at the end of the 50-hour route.
+  // The North Pole is the finish marker at the end of the 26-hour route.
   const north = rawStops.find((row) => row[0] === 'North Pole');
   const body = rawStops.filter((row) => row[0] !== 'North Pole');
 
@@ -67,7 +66,6 @@ function buildSchedule(rawStops) {
   // Sweep west: larger UTC offsets come first. Keep the existing order inside each band.
   items.sort((a, b) => b.offset - a.offset || a.index - b.index);
 
-  const stopEverywhere = ROUTE_HOURS / OFFSET_SPAN_HOURS; // Route hours per hour of UTC offset.
   let previousMinute = -1;
   const scheduled = [];
 
@@ -77,12 +75,12 @@ function buildSchedule(rawStops) {
 
     const offset = items[i].offset;
     const bandCount = j - i;
-    // Local midnight for UTC+14 launches the route; local time then moves through 25 December.
-    const baseSeconds = (14 - offset) * stopEverywhere * 3600;
+    // Local midnight for UTC+14 launches the route; each band starts at local midnight on 25 December.
+    const baseSeconds = (14 - offset) * 3600;
     const spacing = bandCount > 1 ? 90 : 0; // Seconds between stops in the same time-zone band.
 
     for (let k = 0; k < bandCount; k += 1) {
-      const rawSeconds = baseSeconds + (k - (bandCount - 1) / 2) * spacing;
+      const rawSeconds = baseSeconds + k * spacing;
       let minute = Math.round(rawSeconds / 60);
       if (minute <= previousMinute) minute = previousMinute + 1;
       previousMinute = minute;

@@ -3,7 +3,7 @@ import { clamp, lonDelta, slerpLatLon } from './geo.js';
 
 export const DAY_SECONDS = 86400;
 export const DAY_MS = DAY_SECONDS * 1000;
-export const ROUTE_HOURS = 50;
+export const ROUTE_HOURS = 26;
 export const ROUTE_SECONDS = ROUTE_HOURS * 3600;
 export const ROUTE_MS = ROUTE_SECONDS * 1000;
 export const TOTAL_GIFTS = 2450000000;
@@ -16,7 +16,7 @@ export function routeStartForYear(year) {
   return Date.UTC(year, 11, 24, 10, 0, 0);
 }
 
-/** UTC timestamp when the last Christmas Day ends: 25 December 24:00 in UTC-12 (26 December 12:00 UTC). */
+/** UTC timestamp when the route finishes: 25 December 12:00 UTC (00:00 on 25 December in UTC-12). */
 export function routeEndForYear(year) {
   return routeStartForYear(year) + ROUTE_MS;
 }
@@ -42,7 +42,7 @@ export function occurrenceAtOrBefore(ms, tSec) {
   return occ;
 }
 
-/** True during the 50-hour global Christmas Day route. */
+/** True during the 26-hour global Christmas Day route. */
 export function isChristmasNight(ms) {
   const year = new Date(ms).getUTCFullYear();
   return ms >= routeStartForYear(year) && ms < routeEndForYear(year);
@@ -73,7 +73,7 @@ export function pointAlongSegment(segment, f) {
 export function buildRoute() {
   const cities = CITIES;
   if (cities[0].tSec !== 0 || cities[cities.length - 1].tSec !== ROUTE_SECONDS) {
-    throw new Error('Route must start at 00:00 and end at 50:00.');
+    throw new Error('Route must start at 00:00 and end at 26:00.');
   }
 
   const segments = [];
@@ -114,7 +114,7 @@ export function buildRoute() {
   return { cities, segments, unwrappedLons };
 }
 
-/** Santa's position and progress at a given second of the 50-hour route. */
+/** Santa's position and progress at a given second of the 26-hour route. */
 export function positionAt(route, tSec) {
   const t = clamp(tSec, 0, ROUTE_SECONDS);
   const { cities, segments } = route;
