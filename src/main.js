@@ -7,9 +7,8 @@ import {
   ROUTE_HOURS,
   ROUTE_SECONDS,
   ROUTE_MS,
-  TOTAL_GIFTS,
-  TOTAL_HOUSES,
   buildRoute,
+  deliveryAt,
   formatDuration,
   headingAt,
   positionAt,
@@ -810,11 +809,9 @@ function updateHud(santa, simMs, anchorMs, routeSec, santaActive) {
     el.nextEta.hidden = true;
   }
 
-  const progress = clamp(routeSec / ROUTE_SECONDS, 0, 1);
-  const gifts = Math.floor(TOTAL_GIFTS * progress);
-  const houses = Math.floor(TOTAL_HOUSES * progress);
-  setText(el.statGifts, gifts.toLocaleString('en-US'));
-  setText(el.statHouses, houses.toLocaleString('en-US'));
+  const delivered = deliveryAt(route, routeSec);
+  setText(el.statGifts, delivered.gifts.toLocaleString('en-US'));
+  setText(el.statHouses, delivered.homes.toLocaleString('en-US'));
 }
 
 // ---------- Layout ----------
