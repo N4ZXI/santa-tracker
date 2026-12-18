@@ -4,14 +4,16 @@ import { STOP_POPULATIONS } from './stop-populations.js';
 
 // Combined 507-stop 26-hour Christmas Day route.
 // Stop tuple format: [name, region, latitude, longitude, time, IANA time zone, highlight, admin].
-// The route sweeps west one time zone per hour. Each stop is timed just after 00:00 local
-// time on 25 December, from UTC+14 (Kiritimati) to UTC-12 at the North Pole finish.
+// The route launches from the North Pole, flies to Kiritimati (UTC+14), then sweeps west
+// one time zone per hour. Each stop is timed on 25 December in local time, from
+// Kiritimati to UTC-12 at the North Pole finish.
 
 const ROUTE_HOURS = 26;
 const ROUTE_REFERENCE_MS = Date.UTC(2026, 11, 25, 12); // Midday on 25 December, for time-zone offsets.
 const MINUTE_MS = 60000;
 const HOUSEHOLD_SIZE = 4; // Rough average number of people per home.
 const KIRITIMATI_HOMES = 1250; // Homes on Kiritimati from the 2020 Kiribati census.
+const KIRITIMATI_ARRIVAL_SECONDS = 20 * 60; // Santa flies 20 minutes from the North Pole to Kiritimati.
 
 function offsetHours(timeZone, ms) {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -49,7 +51,7 @@ const KIRITIMATI = [
 ];
 
 function buildSchedule(rawStops) {
-  // The North Pole is the finish marker at the end of the 26-hour route.
+  // The North Pole is the launch point and the finish marker at the end of the 26-hour route.
   const north = rawStops.find((row) => row[0] === 'North Pole');
   const body = rawStops.filter((row) => row[0] !== 'North Pole');
 
@@ -83,7 +85,8 @@ function buildSchedule(rawStops) {
     const spacing = bandCount > 1 ? 90 : 0; // Seconds between stops in the same time-zone band.
 
     for (let k = 0; k < bandCount; k += 1) {
-      const rawSeconds = baseSeconds + k * spacing;
+      const rawSeconds =
+        items[i + k].name === 'Kiritimati' ? KIRITIMATI_ARRIVAL_SECONDS : baseSeconds + k * spacing;
       let minute = Math.round(rawSeconds / 60);
       if (minute <= previousMinute) minute = previousMinute + 1;
       previousMinute = minute;
@@ -117,7 +120,25 @@ function homesFor(stop) {
   return Math.max(1, Math.round(population / HOUSEHOLD_SIZE));
 }
 
-const STOPS = buildSchedule([...STOPS_A, ...STOPS_B]);
+const RAW_STOPS = [...STOPS_A, ...STOPS_B];
+const NORTH_POLE_ROW = RAW_STOPS.find((row) => row[0] === 'North Pole');
+
+/** Launch point at the North Pole, before the first stop at Kiritimati. */
+export const LAUNCH_ORIGIN = {
+  id: -1,
+  name: NORTH_POLE_ROW?.[0] ?? 'North Pole',
+  region: NORTH_POLE_ROW?.[1] ?? "Santa's Workshop",
+  lat: NORTH_POLE_ROW?.[2] ?? 83.0,
+  lon: NORTH_POLE_ROW?.[3] ?? 0.0,
+  tz: NORTH_POLE_ROW?.[5] ?? 'UTC',
+  highlight: false,
+  admin: NORTH_POLE_ROW?.[7] ?? 'NP',
+  homes: 0,
+  special: true,
+  tSec: 0,
+};
+
+const STOPS = buildSchedule(RAW_STOPS);
 
 export const CITIES = STOPS.map((stop, id) => {
   const totalMinutes = Math.round(stop.tSec / 60);

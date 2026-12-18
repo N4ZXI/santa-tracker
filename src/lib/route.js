@@ -1,4 +1,4 @@
-import { CITIES } from '../data/cities.js';
+import { CITIES, LAUNCH_ORIGIN } from '../data/cities.js';
 import { clamp, lonDelta, slerpLatLon } from './geo.js';
 
 export const DAY_SECONDS = 86400;
@@ -11,7 +11,7 @@ export const GIFTS_PER_HOME = 2.45;
 export const TRAIL_SAMPLES = 20;
 export const RECENT_TRAIL_SECONDS = 60 * 60; // The golden tail fades out after one hour.
 
-/** UTC timestamp of the route launch: 25 December 00:00 in UTC+14 (24 December 10:00 UTC). */
+/** UTC timestamp of the route launch from the North Pole: 24 December 10:00 UTC (25 December 00:00 in UTC+14). */
 export function routeStartForYear(year) {
   return Date.UTC(year, 11, 24, 10, 0, 0);
 }
@@ -72,8 +72,8 @@ export function pointAlongSegment(segment, f) {
 /** Precompute great-circle segments and stable unwrapped longitudes. */
 export function buildRoute() {
   const cities = CITIES;
-  if (cities[0].tSec !== 0 || cities[cities.length - 1].tSec !== ROUTE_SECONDS) {
-    throw new Error('Route must start at 00:00 and end at 26:00.');
+  if (cities[0].tSec <= 0 || cities[cities.length - 1].tSec !== ROUTE_SECONDS) {
+    throw new Error('Route must launch from the North Pole and end at 26:00.');
   }
 
   const deliveries = cities.map((city) => {
@@ -87,13 +87,15 @@ export function buildRoute() {
     };
   });
 
+  const origin = LAUNCH_ORIGIN;
+  const waypoints = [origin, ...cities];
   const segments = [];
-  const unwrappedLons = [cities[0].lon];
-  let lonU = cities[0].lon;
+  const unwrappedLons = [origin.lon];
+  let lonU = origin.lon;
 
-  for (let i = 0; i < cities.length - 1; i += 1) {
-    const a = cities[i];
-    const b = cities[i + 1];
+  for (let i = 0; i < waypoints.length - 1; i += 1) {
+    const a = waypoints[i];
+    const b = waypoints[i + 1];
     if (b.tSec <= a.tSec) throw new Error(`Route times must increase at ${b.name}.`);
 
     const lon0 = lonU;
@@ -122,7 +124,7 @@ export function buildRoute() {
     lonU = lon1;
   }
 
-  return { cities, segments, unwrappedLons, deliveries };
+  return { origin, cities, segments, unwrappedLons, deliveries };
 }
 
 /** Cumulative homes visited and gifts delivered at a second of the route. */
@@ -168,7 +170,7 @@ export function positionAt(route, tSec) {
     lonU = segment.lon0 + lonDelta(p.lon, segment.a.lon);
   }
 
-  let lastCityIndex = 0;
+  let lastCityIndex = -1;
   for (let i = 0; i < cities.length; i += 1) {
     if (cities[i].tSec <= t + 1e-6) lastCityIndex = i;
     else break;
