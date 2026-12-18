@@ -42,10 +42,10 @@ export function occurrenceAtOrBefore(ms, tSec) {
   return occ;
 }
 
-/** True during the 26-hour global Christmas Day route. */
+/** True during the 26-hour global Christmas Day route, including the arrival moment. */
 export function isChristmasNight(ms) {
   const year = new Date(ms).getUTCFullYear();
-  return ms >= routeStartForYear(year) && ms < routeEndForYear(year);
+  return ms >= routeStartForYear(year) && ms <= routeEndForYear(year);
 }
 
 /** UTC timestamp of the current or next route launch at or after ms. */
