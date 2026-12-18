@@ -1,5 +1,6 @@
 import { STOPS_A } from './route-stops-a.js';
 import { STOPS_B } from './route-stops-b.js';
+import { STOP_POPULATIONS } from './stop-populations.js';
 
 // Combined 507-stop 26-hour Christmas Day route.
 // Stop tuple format: [name, region, latitude, longitude, time, IANA time zone, highlight, admin].
@@ -9,6 +10,8 @@ import { STOPS_B } from './route-stops-b.js';
 const ROUTE_HOURS = 26;
 const ROUTE_REFERENCE_MS = Date.UTC(2026, 11, 25, 12); // Midday on 25 December, for time-zone offsets.
 const MINUTE_MS = 60000;
+const HOUSEHOLD_SIZE = 4; // Rough average number of people per home.
+const KIRITIMATI_HOMES = 1250; // Homes on Kiritimati from the 2020 Kiribati census.
 
 function offsetHours(timeZone, ms) {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -103,6 +106,17 @@ function buildSchedule(rawStops) {
   return scheduled;
 }
 
+function homesFor(stop) {
+  if (stop.name === 'North Pole') return 0;
+  if (stop.name === 'Kiritimati') return KIRITIMATI_HOMES;
+  const key = `${stop.name}|${stop.admin}`;
+  const population = STOP_POPULATIONS[key];
+  if (!Number.isFinite(population) || population <= 0) {
+    throw new Error(`Missing population for ${key}. Add it in src/data/stop-populations.js.`);
+  }
+  return Math.max(1, Math.round(population / HOUSEHOLD_SIZE));
+}
+
 const STOPS = buildSchedule([...STOPS_A, ...STOPS_B]);
 
 export const CITIES = STOPS.map((stop, id) => {
@@ -121,5 +135,6 @@ export const CITIES = STOPS.map((stop, id) => {
     special: stop.name === 'North Pole',
     highlight: stop.highlight,
     admin: stop.admin,
+    homes: homesFor(stop),
   };
 });

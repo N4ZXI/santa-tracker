@@ -8,6 +8,8 @@ export const ROUTE_SECONDS = ROUTE_HOURS * 3600;
 export const ROUTE_MS = ROUTE_SECONDS * 1000;
 export const TOTAL_GIFTS = 2450000000;
 export const TOTAL_HOUSES = 1000000000; // Entertainment estimate of homes visited worldwide.
+export const DELIVERY_WINDOW_SECONDS = 90; // Homes at a stop are delivered over 90 seconds after arrival.
+export const GIFTS_PER_HOME = 2.45;
 export const TRAIL_SAMPLES = 20;
 export const RECENT_TRAIL_SECONDS = 60 * 60; // The golden tail fades out after one hour.
 
@@ -76,6 +78,17 @@ export function buildRoute() {
     throw new Error('Route must start at 00:00 and end at 26:00.');
   }
 
+  const deliveries = cities.map((city) => {
+    if (!Number.isFinite(city.homes) || city.homes < 0) {
+      throw new Error(`Stop ${city.name} needs a homes estimate.`);
+    }
+    return {
+      start: city.tSec,
+      duration: Math.min(DELIVERY_WINDOW_SECONDS, ROUTE_SECONDS - city.tSec),
+      homes: city.homes,
+    };
+  });
+
   const segments = [];
   const unwrappedLons = [cities[0].lon];
   let lonU = cities[0].lon;
@@ -111,7 +124,22 @@ export function buildRoute() {
     lonU = lon1;
   }
 
-  return { cities, segments, unwrappedLons };
+  return { cities, segments, unwrappedLons, deliveries };
+}
+
+/** Cumulative homes visited and gifts delivered at a second of the route. */
+export function deliveryAt(route, tSec) {
+  const t = clamp(tSec, 0, ROUTE_SECONDS);
+  let homes = 0;
+  for (const item of route.deliveries) {
+    if (item.homes <= 0 || t <= item.start) continue;
+    const fraction = item.duration > 0 ? clamp((t - item.start) / item.duration, 0, 1) : 1;
+    homes += item.homes * fraction;
+  }
+  return {
+    homes: Math.floor(homes + 1e-6),
+    gifts: Math.floor(homes * GIFTS_PER_HOME + 1e-6),
+  };
 }
 
 /** Santa's position and progress at a given second of the 26-hour route. */
