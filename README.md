@@ -37,7 +37,7 @@ A modern, realistic **16:9 Santa tracker** made for a TV, projector, or big moni
 - **Golden sparkle trail** — great-circle legs from stop to stop, a glowing gold core, a dark contrast underlay, and animated four-point sparkles. The tail fades over one hour and never stays longer than that.
 - **507 stops** — a 26-hour route that starts at Kiritimati in Kiribati (UTC+14) and touches all 50 U.S. states plus Washington, D.C., all 13 Canadian provinces and territories, all 32 Mexican states and Mexico City, and dense sweeps of South America, the Caribbean, Central America, Europe, Africa, Asia, and Oceania. It includes Greenland, wide coverage of India, China, the Middle East, and Africa, and Pacific island nations with known Christian populations.
 - **City callouts** — **108 major, well-known cities** get a highlight card. Names pop in when Santa arrives, show the local arrival time, and fade out after he leaves. A collision solver keeps tight groups readable (for example Atlanta, Valdosta, Tampa, Orlando, and Miami). Minor stops still shape the golden trail and update the HUD, but have no callout or city pin.
-- **Mission HUD** — when Santa is flying: latest delivery, next stop with countdown, estimated gifts delivered, estimated houses visited, UTC time for the viewed moment, and your local clock. When Santa is resting: a clear resting status and next flight time.
+- **Mission HUD** — when Santa is flying: latest delivery, next stop with countdown, estimated gifts delivered, estimated houses visited, UTC time for the viewed moment, and your local clock. The gift and house counters follow each stop's population. Homes are delivered during a 90-second window at each stop, so the numbers stay still on long legs over water. When Santa is resting: a clear resting status and next flight time.
 
 ## Run locally
 
@@ -141,6 +141,7 @@ Example: `/?kiosk=1` or `/?kiosk=1&kioskReturn=45`.
 - **Go live** resets the simulated time to now, puts the slider at the far right, and hides the button again.
 - **60× demo** starts at 25 December, 00:00 UTC+14 (24 December, 10:00 UTC) and advances the viewed time 60 seconds for every real second. It cancels when you click the compass star again, press **Go live**, move the slider, or step the time with the keyboard. When the 26-hour trek ends, the page returns to now.
 - **Callouts** stay for 20 minutes of simulated time so dense clusters remain readable, then fade out.
+- **Delivery counters** use each stop's estimated population from `src/data/stop-populations.js`. Homes are delivered during the 90 seconds after Santa reaches a stop, and gifts follow at 2.45 gifts per home. The totals are the sum of the visited stops, so the numbers rise at communities and stay steady over long legs and open water.
 
 ## Route data and year-2000 basis
 
@@ -150,11 +151,13 @@ The route adds Greenland (Nuuk and Sisimiut), Christian heartlands and major cit
 
 Within North America the route visits every U.S. state plus Washington, D.C., every Canadian province and territory, and every Mexican state plus Mexico City. Multiple stops are included in tightly known areas such as Florida, Georgia, Texas, and California. Only 108 major cities carry callout cards; the rest are trail stops. Local arrival times on cards use the city's IANA time zone for its visit on the 26-hour route.
 
+City population estimates for the delivery counters come from GeoNames `cities500` (CC BY 4.0). Each stop gets households at about four people per home. Kiritimati uses 7,369 people and about 1,250 homes from the 2020 Kiribati census. The North Pole has no homes and is the finish marker only.
+
 Sources: [CIA World Factbook 2000](https://worldfactbookarchive.org/archive/v457/topic/Religions?edition=2000), [Pew Research Global Christianity](https://www.pewresearch.org/religion/2011/12/19/table-christian-population-as-percentages-of-total-population-by-country/), [ARDA](https://www.thearda.com/world-religion/national-profiles?u=31c), [World Christian Encyclopedia 2001 summary](https://www.bible.ca/global-religion-statistics-world-christian-encyclopedia.htm).
 
 ## Make it yours
 
-- **Stops and schedule:** edit the place list in [`src/data/route-stops-a.js`](src/data/route-stops-a.js) and [`src/data/route-stops-b.js`](src/data/route-stops-b.js). Each entry is `[name, region, latitude, longitude, time, IANA time zone, highlight, admin]`. The `time` column is kept for reference only. [`src/data/cities.js`](src/data/cities.js) sorts the stops west by UTC offset, adds Kiritimati (UTC+14), and assigns arrival times across the 26-hour route so every stop falls on 25 December in its own time zone. Set `highlight` to `true` for a major city callout, or `false` to only bend the golden trail. `admin` is an ISO-style code (`US-FL`, `CA-ON`, `MX-JAL`, and so on).
+- **Stops and schedule:** edit the place list in [`src/data/route-stops-a.js`](src/data/route-stops-a.js) and [`src/data/route-stops-b.js`](src/data/route-stops-b.js). Each entry is `[name, region, latitude, longitude, time, IANA time zone, highlight, admin]`. The `time` column is kept for reference only. [`src/data/cities.js`](src/data/cities.js) sorts the stops west by UTC offset, adds Kiritimati (UTC+14), and assigns arrival times across the 26-hour route so every stop falls on 25 December in its own time zone. Each stop also needs an entry in [`src/data/stop-populations.js`](src/data/stop-populations.js), keyed `Name|Admin`, for its delivery weight. Set `highlight` to `true` for a major city callout, or `false` to only bend the golden trail. `admin` is an ISO-style code (`US-FL`, `CA-ON`, `MX-JAL`, and so on).
 - **Christmas window:** [`src/lib/route.js`](src/lib/route.js) has `routeStartForYear(year)` and `routeEndForYear(year)`. `isChristmasNight(ms)` checks that 26-hour window. Change those functions if you want a different date window.
 - **Time zone centering:** [`src/lib/timezone.js`](src/lib/timezone.js) reads the browser time zone and converts its offset to the home longitude.
 - **Colors and HUD:** edit CSS variables at the top of [`src/styles.css`](src/styles.css).
@@ -171,6 +174,7 @@ index.html                    16:9 stage and HUD markup
 src/main.js                   state, look-back, camera, time zone, HUD wiring
 src/styles.css                visual system and animations
 src/data/cities.js            combines the stop list and builds the 26-hour Christmas Day schedule
+src/data/stop-populations.js   city population estimates for delivery weighting
 src/data/route-stops-a.js     source stops 1-253 (Europe, Americas, Pacific, Indonesia)
 src/data/route-stops-b.js     source stops 254-506 (Asia, Middle East, Europe, Africa, North Pole)
 src/lib/route.js              great-circle segments, 26-hour timing helpers, look-back helpers, Christmas gate, 1-hour trail window
@@ -207,6 +211,7 @@ This repository includes a GitHub Pages workflow at `.github/workflows/deploy.ym
 - **Earth day, night, fallback cloud, and water imagery:** downloaded at build time from the public examples in [three-globe](https://github.com/vasturiano/three-globe) (`example/img` and `example/clouds`), which use NASA imagery. NASA imagery is generally not copyrighted. The city-lights layer (`earth-lights.jpg`) and fallback cloud density layer (`earth-clouds.jpg`) are derived during asset preparation.
 - **Live satellite clouds:** NOAA/NESDIS Global Mosaic of Geostationary Satellite Imagery (GMGSI) longwave-infrared mosaic, served by [NOAA nowCOAST](https://nowcoast.noaa.gov/), public domain. The app requests the current hourly frame directly from the NOAA WMS at runtime and shows it only in live view.
 - **Country borders:** [Natural Earth](https://www.naturalearthdata.com/) 1:50m admin-0 countries, public domain, simplified for web display.
+- **City population data:** [GeoNames](https://www.geonames.org/) `cities500` (CC BY 4.0), with Kiritimati from the 2020 Kiribati Population and Housing Census.
 - **Fonts:** [Sora](https://fonts.google.com/specimen/Sora) and [DM Mono](https://fonts.google.com/specimen/DM+Mono), both under the SIL Open Font License 1.1. The prep step downloads the license texts into `src/assets/fonts/`.
 - **Code:** MIT, see [`LICENSE`](LICENSE).
 
