@@ -173,7 +173,7 @@ export const STOP_POPULATIONS = {
   "Goma|CD": 78200,
   "Gondar|ET": 466000,
   "Gqeberha|ZA": 1050078,
-  "Guadalajara|JAL": 1385629,
+  "Guadalajara|MX-JAL": 1385629,
   "Guangzhou|CN": 18676605,
   "Guatemala City|GT": 994938,
   "Guayaquil|EC": 2723665,
