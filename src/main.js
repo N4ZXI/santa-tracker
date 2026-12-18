@@ -791,9 +791,14 @@ function updateHud(santa, simMs, anchorMs, routeSec, santaActive) {
     return;
   }
 
-  const current = route.cities[santa.lastCityIndex];
-  setText(el.latestMicro, `Latest delivery · ${current.region}`);
-  setText(el.statusPlace, current.name);
+  if (santa.lastCityIndex < 0) {
+    setText(el.latestMicro, `Launch · ${route.origin.region}`);
+    setText(el.statusPlace, route.origin.name);
+  } else {
+    const current = route.cities[santa.lastCityIndex];
+    setText(el.latestMicro, `Latest delivery · ${current.region}`);
+    setText(el.statusPlace, current.name);
+  }
 
   if (santa.nextCityIndex >= 0) {
     const next = route.cities[santa.nextCityIndex];
