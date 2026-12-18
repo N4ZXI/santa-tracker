@@ -9,6 +9,7 @@ import {
   ROUTE_MS,
   buildRoute,
   deliveryAt,
+  DELIVERY_WINDOW_SECONDS,
   formatDuration,
   headingAt,
   positionAt,
@@ -33,6 +34,7 @@ const FIT_ZOOM = 1.0; // Whole world fits a 16:9 stage at this zoom.
 const MIN_ZOOM = 1.0;
 const MAX_ZOOM = 7.0;
 const LABEL_WINDOW_SECONDS = 20 * 60;
+const DEMO_FINALE_HOLD_MS = 8000;
 
 const BASE = (import.meta.env.BASE_URL || './').replace(/\/?$/, '/');
 const asset = (name) => `${BASE}assets/${name}`;
@@ -93,6 +95,8 @@ const el = {
 };
 
 const route = buildRoute();
+const LAST_COMMUNITY_STOP = route.cities[route.cities.length - 2];
+const HOMEWARD_START_SECONDS = LAST_COMMUNITY_STOP.tSec + DELIVERY_WINDOW_SECONDS;
 const params = new URLSearchParams(window.location.search);
 const bootNow = Date.now();
 const userTimeZone = getUserTimeZone();
@@ -126,6 +130,7 @@ let launchMoment = null;
 let kiosk = null;
 const demoTrek = new DemoTrek();
 let elapsedReal = 0;
+let demoArrivedAt = 0;
 let lastStatusKey = '';
 let lastRealClockPaint = -1;
 let lastPctText = '';
@@ -259,6 +264,7 @@ function syncDemoButton() {
 function cancelDemo() {
   if (!demoTrek.active) return false;
   demoTrek.stop();
+  demoArrivedAt = 0;
   syncDemoButton();
   return true;
 }
@@ -270,6 +276,7 @@ function startDemo() {
   state.previewEndMs = null;
   state.scrubbing = false;
   state.simMs = startMs;
+  demoArrivedAt = 0;
   demoTrek.start(startMs, now);
   syncDemoButton();
   syncMode();
@@ -766,14 +773,21 @@ function updateHud(santa, simMs, anchorMs, routeSec, santaActive) {
   updateTicks(simMs, anchorMs);
 
   const complete = santaActive && routeSec >= ROUTE_SECONDS - 0.01;
-  const statusKey = !santaActive ? 'off' : complete ? 'complete' : 'flight';
+  const flyingHome = santaActive && !complete && routeSec >= HOMEWARD_START_SECONDS;
+  const statusKey = !santaActive ? 'off' : complete ? 'complete' : flyingHome ? 'home' : 'flight';
   if (statusKey !== lastStatusKey) {
     lastStatusKey = statusKey;
     el.statusCard.classList.toggle('is-off', statusKey === 'off');
     el.statusCard.classList.toggle('is-complete', statusKey === 'complete');
     setText(
       el.statusText,
-      statusKey === 'off' ? 'Resting' : statusKey === 'complete' ? 'Mission complete' : 'In flight'
+      statusKey === 'off'
+        ? 'Resting'
+        : statusKey === 'complete'
+          ? 'Mission complete'
+          : statusKey === 'home'
+            ? 'Flying home'
+            : 'In flight'
     );
     el.finale.hidden = statusKey !== 'complete';
     updateAvoidBoxes();
@@ -791,27 +805,44 @@ function updateHud(santa, simMs, anchorMs, routeSec, santaActive) {
     return;
   }
 
-  if (santa.lastCityIndex < 0) {
-    setText(el.latestMicro, `Launch · ${route.origin.region}`);
-    setText(el.statusPlace, route.origin.name);
-  } else {
-    const current = route.cities[santa.lastCityIndex];
-    setText(el.latestMicro, `Latest delivery · ${current.region}`);
-    setText(el.statusPlace, current.name);
-  }
-
-  if (santa.nextCityIndex >= 0) {
-    const next = route.cities[santa.nextCityIndex];
-    setText(el.nextK, 'Next');
-    setText(el.nextStop, `${next.name}, ${next.region}`);
+  if (statusKey === 'home') {
+    setText(el.latestMicro, 'All deliveries complete · heading home');
+    setText(el.statusPlace, 'North Pole');
+    setText(el.nextK, 'Arrival');
+    setText(el.nextStop, "Santa's Workshop");
     el.nextDot.hidden = false;
     el.nextEta.hidden = false;
-    setText(el.nextEta, `in ${formatDuration(next.tSec - routeSec)}`);
-  } else {
+    setText(el.nextEta, `in ${formatDuration(ROUTE_SECONDS - routeSec)}`);
+  } else if (statusKey === 'complete') {
+    setText(el.latestMicro, 'All deliveries complete');
+    setText(el.statusPlace, 'North Pole');
     setText(el.nextK, 'Route');
     setText(el.nextStop, `All ${route.cities.length} stops complete`);
     el.nextDot.hidden = true;
     el.nextEta.hidden = true;
+  } else {
+    if (santa.lastCityIndex < 0) {
+      setText(el.latestMicro, `Launch · ${route.origin.region}`);
+      setText(el.statusPlace, route.origin.name);
+    } else {
+      const current = route.cities[santa.lastCityIndex];
+      setText(el.latestMicro, `Latest delivery · ${current.region}`);
+      setText(el.statusPlace, current.name);
+    }
+
+    if (santa.nextCityIndex >= 0) {
+      const next = route.cities[santa.nextCityIndex];
+      setText(el.nextK, 'Next');
+      setText(el.nextStop, `${next.name}, ${next.region}`);
+      el.nextDot.hidden = false;
+      el.nextEta.hidden = false;
+      setText(el.nextEta, `in ${formatDuration(next.tSec - routeSec)}`);
+    } else {
+      setText(el.nextK, 'Route');
+      setText(el.nextStop, `All ${route.cities.length} stops complete`);
+      el.nextDot.hidden = true;
+      el.nextEta.hidden = true;
+    }
   }
 
   const delivered = deliveryAt(route, routeSec);
@@ -931,13 +962,18 @@ function frame(timestamp) {
   const nowMs = Date.now();
   const demoSample = demoTrek.sample(nowMs);
   if (demoSample.active) {
+    state.live = false;
+    state.simMs = demoSample.ms;
     if (demoSample.done) {
-      demoTrek.stop();
-      syncDemoButton();
-      enterLive();
+      if (!demoArrivedAt) demoArrivedAt = nowMs;
+      if (nowMs - demoArrivedAt >= DEMO_FINALE_HOLD_MS) {
+        demoArrivedAt = 0;
+        demoTrek.stop();
+        syncDemoButton();
+        enterLive();
+      }
     } else {
-      state.live = false;
-      state.simMs = demoSample.ms;
+      demoArrivedAt = 0;
     }
   } else if (state.live) {
     state.simMs = nowMs;
