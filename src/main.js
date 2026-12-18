@@ -235,7 +235,7 @@ function syncMode() {
         ? 'Preview · Christmas flight'
         : state.live
           ? 'Live · real daylight'
-          : 'Looking back · last 50 hours'
+          : 'Looking back · last 26 hours'
   );
   el.modeBadge.title = demo
     ? 'Demo view: the Christmas flight runs 60 times faster. Click the compass star again to return to now.'
@@ -243,7 +243,7 @@ function syncMode() {
       ? 'Preview of the Christmas flight. Press Go live to return to now.'
       : state.live
         ? 'Live view: the terminator follows the real UTC clock. Entertainment only.'
-        : 'Looking back at the last 50 hours. Press Go live to return to now.';
+        : 'Looking back at the last 26 hours. Press Go live to return to now.';
   el.liveBtn.hidden = state.live;
 }
 
