@@ -1,13 +1,13 @@
-import { DAY_MS } from './route.js';
+import { ROUTE_MS } from './route.js';
 
 export const DEMO_SPEED = 60; // Simulated time runs 60 times faster than real time.
 
 /**
- * Hidden demo transport: plays the 24-hour Christmas route at 60x speed.
- * A full trek takes 24 minutes of real time.
+ * Hidden demo transport: plays the 50-hour Christmas route at 60x speed.
+ * A full trek takes 50 minutes of real time.
  */
 export class DemoTrek {
-  constructor({ speed = DEMO_SPEED, durationMs = DAY_MS } = {}) {
+  constructor({ speed = DEMO_SPEED, durationMs = ROUTE_MS } = {}) {
     this.speed = speed;
     this.durationMs = durationMs;
     this.active = false;

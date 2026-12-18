@@ -3,10 +3,23 @@ import { clamp, lonDelta, slerpLatLon } from './geo.js';
 
 export const DAY_SECONDS = 86400;
 export const DAY_MS = DAY_SECONDS * 1000;
+export const ROUTE_HOURS = 50;
+export const ROUTE_SECONDS = ROUTE_HOURS * 3600;
+export const ROUTE_MS = ROUTE_SECONDS * 1000;
 export const TOTAL_GIFTS = 2450000000;
 export const TOTAL_HOUSES = 1000000000; // Entertainment estimate of homes visited worldwide.
 export const TRAIL_SAMPLES = 20;
 export const RECENT_TRAIL_SECONDS = 60 * 60; // The golden tail fades out after one hour.
+
+/** UTC timestamp of the route launch: 25 December 00:00 in UTC+14 (24 December 10:00 UTC). */
+export function routeStartForYear(year) {
+  return Date.UTC(year, 11, 24, 10, 0, 0);
+}
+
+/** UTC timestamp when the last Christmas Day ends: 25 December 24:00 in UTC-12 (26 December 12:00 UTC). */
+export function routeEndForYear(year) {
+  return routeStartForYear(year) + ROUTE_MS;
+}
 
 /** Seconds since UTC midnight for an absolute timestamp (0..86400). */
 export function utcSecondsOfDay(ms) {
@@ -29,19 +42,23 @@ export function occurrenceAtOrBefore(ms, tSec) {
   return occ;
 }
 
-/** True during the 24-hour UTC Christmas route (25 December, 00:00–24:00 UTC). */
+/** True during the 50-hour global Christmas Day route. */
 export function isChristmasNight(ms) {
-  const date = new Date(ms);
-  return date.getUTCMonth() === 11 && date.getUTCDate() === 25;
+  const year = new Date(ms).getUTCFullYear();
+  return ms >= routeStartForYear(year) && ms < routeEndForYear(year);
 }
 
-/** UTC timestamp of the next 25 December 00:00 at or after ms. */
+/** UTC timestamp of the current or next route launch at or after ms. */
 export function nextChristmasStart(ms) {
-  const date = new Date(ms);
-  const year = date.getUTCFullYear();
-  let start = Date.UTC(year, 11, 25);
-  if (ms >= start + DAY_MS) start = Date.UTC(year + 1, 11, 25);
-  return start;
+  const year = new Date(ms).getUTCFullYear();
+  if (ms < routeEndForYear(year)) return routeStartForYear(year);
+  return routeStartForYear(year + 1);
+}
+
+/** Seconds since the route launch for the Christmas year of ms (0..ROUTE_SECONDS during flight). */
+export function routeElapsedSeconds(ms) {
+  const year = new Date(ms).getUTCFullYear();
+  return (ms - routeStartForYear(year)) / 1000;
 }
 
 /** Point at fraction f (0..1) of a precomputed great-circle segment. */
@@ -55,8 +72,8 @@ export function pointAlongSegment(segment, f) {
 /** Precompute great-circle segments and stable unwrapped longitudes. */
 export function buildRoute() {
   const cities = CITIES;
-  if (cities[0].tSec !== 0 || cities[cities.length - 1].tSec !== DAY_SECONDS) {
-    throw new Error('Route must start at 00:00 and end at 24:00.');
+  if (cities[0].tSec !== 0 || cities[cities.length - 1].tSec !== ROUTE_SECONDS) {
+    throw new Error('Route must start at 00:00 and end at 50:00.');
   }
 
   const segments = [];
@@ -97,9 +114,9 @@ export function buildRoute() {
   return { cities, segments, unwrappedLons };
 }
 
-/** Santa's position and progress at a given second of the daily 24-hour route. */
+/** Santa's position and progress at a given second of the 50-hour route. */
 export function positionAt(route, tSec) {
-  const t = clamp(tSec, 0, DAY_SECONDS);
+  const t = clamp(tSec, 0, ROUTE_SECONDS);
   const { cities, segments } = route;
 
   let segIndex = segments.findIndex((s) => t <= s.t1 + 1e-9);
@@ -152,8 +169,8 @@ export function positionAt(route, tSec) {
 /** Screen heading (radians, y down) of Santa's travel at the current time. */
 export function headingAt(route, tSec) {
   const dt = 24;
-  const p1 = positionAt(route, clamp(tSec - dt, 0, DAY_SECONDS));
-  const p2 = positionAt(route, clamp(tSec + dt, 0, DAY_SECONDS));
+  const p1 = positionAt(route, clamp(tSec - dt, 0, ROUTE_SECONDS));
+  const p2 = positionAt(route, clamp(tSec + dt, 0, ROUTE_SECONDS));
   const dx = p2.lonU - p1.lonU;
   const dy = p2.lat - p1.lat;
   if (Math.abs(dx) + Math.abs(dy) < 1e-9) return 0;
@@ -168,11 +185,12 @@ export function localArrivalTime(city, referenceMs) {
     minute: '2-digit',
     hourCycle: 'h23',
   });
-  const arrivalMs = occurrenceAtOrBefore(referenceMs, city.tSec);
+  const year = new Date(referenceMs).getUTCFullYear();
+  const arrivalMs = routeStartForYear(year) + city.tSec * 1000;
   return formatter.format(new Date(arrivalMs));
 }
 
-/** HH:MM for the simulated UTC clock (shows 24:00 at the end of the route). */
+/** HH:MM for a UTC time of day (shows 24:00 at the end of a UTC day). */
 export function formatClock(tSec) {
   const total = clamp(Math.floor(tSec / 60 + 1e-6), 0, 1440);
   const hours = Math.floor(total / 60);

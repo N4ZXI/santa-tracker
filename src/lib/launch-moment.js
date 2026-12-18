@@ -5,7 +5,7 @@ const LAUNCH_SHOW_MS = 12 * 1000;
 
 /**
  * Shows the golden launch banner when the viewed time is at the start of
- * Christmas night. It plays once per Christmas launch in a page session.
+ * the Christmas flight. It plays once per Christmas launch in a page session.
  */
 export class LaunchMoment {
   constructor({ banner = null, onChange = null } = {}) {
