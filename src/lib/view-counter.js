@@ -47,7 +47,7 @@ function addCounterLine() {
   return { line, value };
 }
 
-// The built script and style URLs contain content hashes. They change when
+// The built script and style URLs contain content hashes. They change when a
 // new version is released, so each browser counts once per release.
 function appVersion() {
   const parts = [new URL(import.meta.url).pathname];
@@ -102,7 +102,44 @@ async function requestCount(path) {
 }
 
 // Adds one view per browser and app version on the live site, then refreshes
-the total every 20 seconds (and when the tab becomes visible again).
+// the total every 20 seconds (and when the tab becomes visible again).
 // On other hosts (local preview) and when storage is blocked, it only reads
 // the total, so refreshes cannot add counts. Fails quietly: the line stays
-ɗ
+// hidden until a request succeeds.
+async function initViewCounter({ line, value }) {
+  const isLiveSite = window.location.hostname === PRODUCTION_HOST;
+  const version = appVersion();
+  const storageWorks = canRemember();
+  let inFlight = false;
+
+  async function update(countPath, remember) {
+    const count = await requestCount(countPath);
+    if (remember) rememberVersion(version);
+    value.textContent = Math.max(0, Math.floor(count)).toLocaleString('en-US');
+    line.hidden = false;
+  }
+
+  async function refresh() {
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      const shouldCount = isLiveSite && storageWorks && seenVersion() !== version;
+      await update(shouldCount ? 'hit' : 'get', shouldCount);
+    } catch {
+      /* The counter is optional; try again on the next refresh. */
+    } finally {
+      inFlight = false;
+    }
+  }
+
+  await refresh();
+  setInterval(() => {
+    if (document.visibilityState !== 'hidden') refresh();
+  }, REFRESH_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refresh();
+  });
+}
+
+const ui = addCounterLine();
+if (ui) initViewCounter(ui);
