@@ -1,14 +1,16 @@
 // Small public view counter for the "Views to date" line under the title.
-// Self-contained entry: adds the line and its style, then counts with the
-// free, keyless Abacus API. The service stores only a number; the site sends
-// no personal data.
+// Self-contained entry: adds the line and its style, counts one view per
+// browser per app version with the free, keyless Abacus API, and refreshes
+// the total while the page stays open. The service stores only a number;
+// the site sends no personal data.
 
 const COUNTER_BASE = 'https://abacus.jasoncameron.dev';
 const COUNTER_NAMESPACE = 'n4zxi.github.io';
 const COUNTER_KEY = 'santa-tracker-views';
-const COUNTED_KEY = 'santa-tracker:view-counted';
+const SEEN_KEY = 'santa-tracker:views-version';
 const PRODUCTION_HOST = 'n4zxi.github.io';
 const REQUEST_TIMEOUT_MS = 6000;
+const REFRESH_MS = 20000;
 
 const LINE_STYLE = `
 .brand-views {
@@ -45,19 +47,40 @@ function addCounterLine() {
   return { line, value };
 }
 
-function wasCounted() {
+// The built script and style URLs contain content hashes. They change when
+// new version is released, so each browser counts once per release.
+function appVersion() {
+  const parts = [new URL(import.meta.url).pathname];
+  for (const node of document.querySelectorAll('script[type="module"][src], link[rel="stylesheet"][href]')) {
+    parts.push(node.getAttribute('src') || node.getAttribute('href'));
+  }
+  return parts.join('|');
+}
+
+function canRemember() {
   try {
-    return window.sessionStorage.getItem(COUNTED_KEY) === '1';
+    const probe = '__santa_views_probe__';
+    window.localStorage.setItem(probe, '1');
+    window.localStorage.removeItem(probe);
+    return true;
   } catch {
     return false;
   }
 }
 
-function rememberCounted() {
+function seenVersion() {
   try {
-    window.sessionStorage.setItem(COUNTED_KEY, '1');
+    return window.localStorage.getItem(SEEN_KEY);
   } catch {
-    /* sessionStorage can be unavailable; the count still works. */
+    return null;
+  }
+}
+
+function rememberVersion(version) {
+  try {
+    window.localStorage.setItem(SEEN_KEY, version);
+  } catch {
+    /* Storage can be unavailable; the displayed total still updates. */
   }
 }
 
@@ -78,20 +101,8 @@ async function requestCount(path) {
   }
 }
 
-// Adds one view on the live site (once per browser tab session) and shows the total.
-// On other hosts (local preview) it only reads the total. Fails quietly: the line stays hidden.
-async function initViewCounter({ line, value }) {
-  const isLiveSite = window.location.hostname === PRODUCTION_HOST;
-  const shouldCount = isLiveSite && !wasCounted();
-  try {
-    const count = await requestCount(shouldCount ? 'hit' : 'get');
-    if (shouldCount) rememberCounted();
-    value.textContent = Math.max(0, Math.floor(count)).toLocaleString('en-US');
-    line.hidden = false;
-  } catch {
-    /* The counter is optional; keep the line hidden. */
-  }
-}
-
-const ui = addCounterLine();
-if (ui) initViewCounter(ui);
+// Adds one view per browser and app version on the live site, then refreshes
+the total every 20 seconds (and when the tab becomes visible again).
+// On other hosts (local preview) and when storage is blocked, it only reads
+// the total, so refreshes cannot add counts. Fails quietly: the line stays
+ɗ
