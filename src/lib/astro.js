@@ -39,7 +39,14 @@ export function solarPosition(utcMs) {
   // At 12:00 UTC the sun is near the prime meridian. Each hour moves it 15 degrees west.
   const subLon = wrapLon(-15 * (hourUTC - 12) - eqTimeMin / 4);
 
-  return { declRad: decl, subLonDeg: subLon, declDeg: decl / DEG };
+  // The same time also gives the moon position and phase, so the map can draw
+  // the SUN and MOON markers from one frame timestamp.
+  return {
+    declRad: decl,
+    subLonDeg: subLon,
+    declDeg: decl / DEG,
+    moon: moonPosition(utcMs),
+  };
 }
 
 /**
