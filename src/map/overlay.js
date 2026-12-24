@@ -1,4 +1,5 @@
 import { clamp, createProjection } from '../lib/geo.js';
+import { moonPhaseName } from '../lib/astro.js';
 import { RECENT_TRAIL_SECONDS, TRAIL_SAMPLES, pointAlongSegment } from '../lib/route.js';
 
 const TAU = Math.PI * 2;
@@ -85,7 +86,10 @@ export class OverlayRenderer {
       this.drawCityMarks(active, placed, t, windowSec, realTime, u, proj);
     }
 
-    if (sun) this.drawSunMarker(sun, proj, u, realTime);
+    if (sun) {
+      this.drawSunMarker(sun, proj, u, realTime);
+      if (sun.moon) this.drawMoonMarker(sun.moon, sun, proj, u, realTime);
+    }
   }
 
   buildTrail(route, fromT, toT) {
@@ -390,6 +394,80 @@ export class OverlayRenderer {
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#ffe9b2';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, p.x, pillY + pillH / 2 + 0.5 * u);
+    ctx.restore();
+  }
+
+  /** MOON badge at the sublunar point: a small disc drawn with the current phase. */
+  drawMoonMarker(moon, sun, proj, u, realTime) {
+    const { ctx, w, h } = this;
+    const p = proj.project(moon.declDeg, moon.subLonDeg);
+    const margin = 46 * u;
+    if (p.x < margin || p.x > w - margin || p.y < margin || p.y > h - margin) return;
+
+    ctx.save();
+    const pulse = 0.95 + 0.05 * Math.sin(realTime * 1.3);
+    const r = 8.2 * u * pulse;
+
+    const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 30 * u);
+    glow.addColorStop(0, 'rgba(198, 216, 255, 0.32)');
+    glow.addColorStop(0.5, 'rgba(160, 186, 240, 0.11)');
+    glow.addColorStop(1, 'rgba(140, 170, 230, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 30 * u, 0, TAU);
+    ctx.fill();
+
+    // Dark side of the moon.
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, TAU);
+    ctx.fillStyle = 'rgba(22, 30, 48, 0.92)';
+    ctx.fill();
+    ctx.lineWidth = 1.1 * u;
+    ctx.strokeStyle = 'rgba(190, 208, 242, 0.55)';
+    ctx.stroke();
+
+    // Lit side: a half circle closed by the terminator ellipse.
+    const k = clamp(moon.illumination, 0, 1);
+    const rx = Math.max(0.001, r * Math.abs(1 - 2 * k));
+    ctx.beginPath();
+    if (moon.waxing) {
+      ctx.arc(p.x, p.y, r, -Math.PI / 2, Math.PI / 2, false);
+      if (k >= 0.5) ctx.ellipse(p.x, p.y, rx, r, 0, Math.PI / 2, Math.PI * 1.5, false);
+      else ctx.ellipse(p.x, p.y, rx, r, 0, Math.PI / 2, -Math.PI / 2, true);
+    } else {
+      ctx.arc(p.x, p.y, r, Math.PI / 2, Math.PI * 1.5, false);
+      if (k >= 0.5) ctx.ellipse(p.x, p.y, rx, r, 0, Math.PI * 1.5, Math.PI / 2, false);
+      else ctx.ellipse(p.x, p.y, rx, r, 0, Math.PI * 1.5, Math.PI / 2, true);
+    }
+    ctx.closePath();
+    const lit = ctx.createLinearGradient(p.x - r, p.y - r, p.x + r, p.y + r);
+    lit.addColorStop(0, '#fdfbf2');
+    lit.addColorStop(1, '#d7def2');
+    ctx.fillStyle = lit;
+    ctx.fill();
+
+    // Pill label with the phase name; sits above the moon when the sun is close.
+    const label = `MOON \u00b7 ${moonPhaseName(moon.phase).toUpperCase()}`;
+    ctx.font = `700 ${9.5 * u}px Sora, "Segoe UI", sans-serif`;
+    const textW = ctx.measureText(label).width;
+    const pillW = textW + 14 * u;
+    const pillH = 17 * u;
+    const pillX = p.x - pillW / 2;
+    let pillY = p.y + 19 * u;
+    if (sun) {
+      const sp = proj.project(sun.declDeg, sun.subLonDeg);
+      if (Math.hypot(sp.x - p.x, sp.y - p.y) < 58 * u) pillY = p.y - 19 * u - pillH;
+    }
+    ctx.fillStyle = 'rgba(6, 12, 24, 0.84)';
+    ctx.strokeStyle = 'rgba(186, 206, 246, 0.58)';
+    ctx.lineWidth = 1 * u;
+    roundRect(ctx, pillX, pillY, pillW, pillH, 8.5 * u);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#dbe6ff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, p.x, pillY + pillH / 2 + 0.5 * u);
